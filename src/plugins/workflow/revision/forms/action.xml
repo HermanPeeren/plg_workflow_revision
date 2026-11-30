@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<form>
+	<fields name="options">
+		<fieldset name="actions" label="COM_WORKFLOW_TRANSITION_ACTIONS_LABEL">
+			<field
+				name="revision_category"
+				type="list"
+				label="PLG_WORKFLOW_REVISION_ACTION_LABEL"
+				description="PLG_WORKFLOW_REVISION_ACTION_DESC"
+				default=""
+				filter="word"
+				>
+				<option value="">PLG_WORKFLOW_REVISION_ACTION_OPTION_NONE</option>
+				<option value="draft">PLG_WORKFLOW_REVISION_ACTION_OPTION_DRAFT</option>
+				<option value="review">PLG_WORKFLOW_REVISION_ACTION_OPTION_REVIEW</option>
+				<option value="approved">PLG_WORKFLOW_REVISION_ACTION_OPTION_APPROVED</option>
+			</field>
+		</fieldset>
+	</fields>
+</form>

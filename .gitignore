@@ -1,0 +1,25 @@
+/vendor/
+/node_modules/
+/build/*.zip
+/build/tmp/
+/.phpunit.cache/
+/.phpstan-cache/
+/.phpunit.result.cache
+/.php-cs-fixer.cache
+/composer.lock
+/.idea/
+/.vscode/
+/.iml
+
+# The development site: Joomla installed for static analysis, the Cypress specs
+# and trying the task by hand. See docs/development.md.
+/joomla/
+
+# Scratch: notes, anything personal kept beside the repo.
+/xdiv/
+
+# Cypress: the env file holds a login, and the rest is run output.
+/cypress.env.json
+/tests/cypress/screenshots/
+/tests/cypress/videos/
+/tests/cypress/downloads/

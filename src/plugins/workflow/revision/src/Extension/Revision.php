@@ -1,0 +1,823 @@
+<?php
+
+/**
+ * @package     Yepr.Plugin
+ * @subpackage  Workflow.revision
+ *
+ * @copyright   Copyright (C) 2026 Yepr, Herman Peeren. All rights reserved.
+ * @license     GNU General Public License version 3 or later; see LICENSE.txt
+ */
+
+namespace Yepr\Plugin\Workflow\Revision\Extension;
+
+use Joomla\CMS\Application\CMSApplicationInterface;
+use Joomla\CMS\Application\CMSWebApplicationInterface;
+use Joomla\CMS\Categories\CategoryServiceInterface;
+use Joomla\CMS\Document\HtmlDocument;
+use Joomla\CMS\Event\Model\AfterChangeStateEvent;
+use Joomla\CMS\Event\Model\AfterDeleteEvent;
+use Joomla\CMS\Event\Model\PrepareFormEvent;
+use Joomla\CMS\Event\Plugin\AjaxEvent;
+use Joomla\CMS\Event\Workflow\WorkflowTransitionEvent;
+use Joomla\CMS\Form\Form;
+use Joomla\CMS\Language\Text;
+use Joomla\CMS\Plugin\CMSPlugin;
+use Joomla\CMS\Plugin\PluginHelper;
+use Joomla\CMS\Router\Route;
+use Joomla\CMS\Session\Session;
+use Joomla\CMS\Uri\Uri;
+use Joomla\CMS\User\User;
+use Joomla\CMS\Workflow\Workflow;
+use Joomla\CMS\Workflow\WorkflowServiceInterface;
+use Joomla\Database\DatabaseAwareTrait;
+use Joomla\Database\ParameterType;
+use Joomla\Event\Event;
+use Joomla\Event\Priority;
+use Joomla\Event\SubscriberInterface;
+use Joomla\Registry\Registry;
+use Yepr\Plugin\Workflow\Revision\Policy\ConflictDecision;
+use Yepr\Plugin\Workflow\Revision\Policy\ConflictPolicy;
+use Yepr\Plugin\Workflow\Revision\Policy\RevisePolicy;
+use Yepr\Plugin\Workflow\Revision\Policy\RevisionRecord;
+use Yepr\Plugin\Workflow\Revision\Policy\RevisionStep;
+use Yepr\Plugin\Workflow\Revision\Policy\StartDecision;
+use Yepr\Plugin\Workflow\Revision\Service\RevisionService;
+use Yepr\Plugin\Workflow\Revision\Service\StartOptions;
+use Yepr\Plugin\Workflow\Revision\Workflow\WorkflowFilterTrait;
+
+// phpcs:disable PSR1.Files.SideEffects
+\defined('_JEXEC') or die;
+// phpcs:enable PSR1.Files.SideEffects
+
+/**
+ * Workflow - Revision: revise a published item as a draft copy.
+ *
+ * Transitions get a revision action (the option `revision_category`):
+ *
+ * - draft: on a published original, make a draft copy in the Revision Draft category and
+ *   keep the original published, in its stage; on a draft copy, move it back to that category;
+ * - review: move the draft copy to the Revision Review category;
+ * - approved: copy the draft back over the original (content, tags, custom fields, a new
+ *   version plus the draft's versions), then delete the draft.
+ *
+ * Only in the workflows this plugin works in (included / excluded workflows).
+ *
+ * On the frontend the plugin answers com_ajax requests (group workflow, plugin revision):
+ * "start" (POST, with the form token) starts a revision of an article and opens the draft
+ * in the frontend editor; "list" (GET) is a "My articles" page. The "Revise" button is
+ * rendered on the event onWorkflowRevisionButton, which the article layout override in
+ * overrides/ triggers (see docs/selecting-articles.md).
+ */
+final class Revision extends CMSPlugin implements SubscriberInterface
+{
+	use DatabaseAwareTrait;
+	use WorkflowFilterTrait;
+
+	/**
+	 * The only context the frontend buttons are for.
+	 */
+	private const ARTICLE = 'com_content.article';
+
+	/**
+	 * @var  boolean
+	 */
+	protected $autoloadLanguage = true;
+
+	/**
+	 * What onWorkflowBeforeTransition found out per item, for onWorkflowAfterTransition.
+	 *
+	 * @var  array<string, array{stage: int, state: int|null}>  "context:id" => the original's stage and state
+	 */
+	private array $starting = [];
+
+	/**
+	 * Approvals that go ahead over a changed original: they get a warning afterwards.
+	 *
+	 * @var  array<string, true>
+	 */
+	private array $approveWithWarning = [];
+
+	/**
+	 * @param   array<string, mixed>  $config   The plugin's configuration
+	 * @param   RevisionService       $service  The database and file work
+	 */
+	public function __construct(array $config, private readonly RevisionService $service)
+	{
+		parent::__construct($config);
+	}
+
+	/**
+	 * @return  array<string, string|array{0: string, 1: int}>
+	 */
+	public static function getSubscribedEvents(): array
+	{
+		return [
+			'onAjaxRevision'             => 'onAjaxRevision',
+			'onContentAfterDelete'       => 'onContentAfterDelete',
+			'onContentChangeState'       => 'onContentChangeState',
+			'onContentPrepareForm'       => 'onContentPrepareForm',
+			'onWorkflowBeforeTransition' => 'onWorkflowBeforeTransition',
+			// Last: after the publishing and featuring plugins, whose changes to the
+			// original a "start revision" transition must not keep.
+			'onWorkflowAfterTransition'  => ['onWorkflowAfterTransition', Priority::MIN],
+			'onWorkflowRevisionButton'   => 'onWorkflowRevisionButton',
+		];
+	}
+
+	/**
+	 * The transition form gets the revision action; an item's form says when the item is
+	 * in revision.
+	 */
+	public function onContentPrepareForm(PrepareFormEvent $event): void
+	{
+		$form = $event->getForm();
+		$data = $event->getData();
+		$name = $form->getName();
+
+		if ($name === 'com_workflow.transition') {
+			$this->enhanceWorkflowTransitionForm($form, $data);
+
+			return;
+		}
+
+		// The frontend article form is "com_content.form".
+		$context = $name === 'com_content.form' ? self::ARTICLE : $name;
+
+		if ($this->isSupported($context)) {
+			$this->noticeInItemForm($form, $data, $context);
+		}
+	}
+
+	/**
+	 * Refuse what may not happen: a second revision of the same original, a revision by a
+	 * user who may not start one, an approval over a changed original.
+	 */
+	public function onWorkflowBeforeTransition(WorkflowTransitionEvent $event): void
+	{
+		$context    = (string) $event->getArgument('extension');
+		$transition = $event->getArgument('transition');
+		$pks        = (array) $event->getArgument('pks');
+
+		if (!$this->isSupported($context) || !$this->isTransitionIncluded($transition)) {
+			return;
+		}
+
+		$action = $this->action($transition);
+
+		if ($action === '') {
+			return;
+		}
+
+		$store = $this->service->store();
+
+		foreach ($pks as $pk) {
+			$pk     = (int) $pk;
+			$record = $store->forCopy($context, $pk);
+			$step   = RevisionStep::resolve($action, $store->forOriginal($context, $pk), $record);
+			$stop   = match ($step) {
+				RevisionStep::AlreadyInRevision => $this->refuse('PLG_WORKFLOW_REVISION_MESSAGE_ALREADY_IN_REVISION', $pk),
+				RevisionStep::Start             => $this->checkStart($context, $pk),
+				RevisionStep::Approve           => $record !== null && $this->checkApprove($record),
+				default                         => false,
+			};
+
+			if ($stop) {
+				$event->setStopTransition();
+
+				return;
+			}
+		}
+	}
+
+	/**
+	 * Carry out the revision action.
+	 */
+	public function onWorkflowAfterTransition(WorkflowTransitionEvent $event): void
+	{
+		$context    = (string) $event->getArgument('extension');
+		$transition = $event->getArgument('transition');
+		$pks        = (array) $event->getArgument('pks');
+
+		if (!$this->isSupported($context) || !$this->isTransitionIncluded($transition)) {
+			return;
+		}
+
+		$action = $this->action($transition);
+
+		if ($action === '') {
+			return;
+		}
+
+		$store = $this->service->store();
+
+		foreach ($pks as $pk) {
+			$pk     = (int) $pk;
+			$record = $store->forCopy($context, $pk);
+			$step   = RevisionStep::resolve($action, $store->forOriginal($context, $pk), $record);
+
+			try {
+				match ($step) {
+					RevisionStep::Start    => $this->start($context, $pk, (int) $transition->to_stage_id),
+					RevisionStep::ToDraft  => $this->moveCopy($context, $pk, (int) $this->params->get('revision_draft_category_id', 0)),
+					RevisionStep::ToReview => $this->moveCopy($context, $pk, (int) $this->params->get('revision_review_category_id', 0)),
+					RevisionStep::Approve  => $record !== null ? $this->approve($record) : null,
+					default                => null,
+				};
+			} catch (\RuntimeException $e) {
+				$message = Text::sprintf('PLG_WORKFLOW_REVISION_MESSAGE_FAILED', $pk) . ' ' . htmlspecialchars($e->getMessage(), ENT_QUOTES, 'UTF-8');
+
+				$this->app()->enqueueMessage($message, 'error');
+			}
+		}
+	}
+
+	/**
+	 * A deleted draft or original ends its revision.
+	 */
+	public function onContentAfterDelete(AfterDeleteEvent $event): void
+	{
+		$context = $this->itemContext($event->getContext());
+		$item    = $event->getItem();
+
+		if ($context === null || !isset($item->id)) {
+			return;
+		}
+
+		$this->endRevisionOf($context, (int) $item->id);
+	}
+
+	/**
+	 * A trashed draft or original ends its revision.
+	 */
+	public function onContentChangeState(AfterChangeStateEvent $event): void
+	{
+		$context = $this->itemContext($event->getContext());
+
+		if ($context === null || $event->getValue() !== -2) {
+			return;
+		}
+
+		foreach ($event->getPks() as $pk) {
+			$this->endRevisionOf($context, (int) $pk);
+		}
+	}
+
+	/**
+	 * The "Revise" button for an article, for the article layout override.
+	 *
+	 * Arguments: item (the article object of the view). The button's HTML is added to the
+	 * argument "html".
+	 */
+	public function onWorkflowRevisionButton(Event $event): void
+	{
+		$item = $event->getArgument('item');
+
+		if (!\is_object($item) || !isset($item->id) || !$this->isSupported(self::ARTICLE)) {
+			return;
+		}
+
+		$user = $this->app()->getIdentity();
+
+		if (!$user instanceof User || $user->guest || (int) ($item->state ?? 0) !== 1) {
+			return;
+		}
+
+		$options = $this->startOptions()->forItem(self::ARTICLE, (int) $item->id, (int) ($item->created_by ?? 0), $user);
+
+		if (!$options['decision']->showsButton()) {
+			return;
+		}
+
+		$html = $this->render('button', [
+			'id'        => (int) $item->id,
+			'decision'  => $options['decision'],
+			'copyId'    => $options['copy'],
+			'startUrl'  => $this->ajaxUrl('raw'),
+			'editUrl'   => $options['copy'] > 0 ? $this->editUrl($options['copy'], (string) Uri::getInstance()) : '',
+			'returnUrl' => base64_encode((string) Uri::getInstance()),
+		]);
+
+		$event->setArgument('html', (string) $event->getArgument('html', '') . $html);
+	}
+
+	/**
+	 * com_ajax: index.php?option=com_ajax&group=workflow&plugin=revision&format=...
+	 *
+	 * - task=start (POST, format=raw): start a revision of article "id", then open its draft
+	 * - task=list (GET, format=html): the "My articles" page
+	 */
+	public function onAjaxRevision(AjaxEvent $event): void
+	{
+		$app = $this->app();
+
+		if (!$app->isClient('site')) {
+			return;
+		}
+
+		$task = $app->getInput()->getCmd('task', 'list');
+
+		if ($task === 'start') {
+			$this->startFromFrontend();
+
+			return;
+		}
+
+		$event->addResult($this->myArticles());
+	}
+
+	/**
+	 * Does the plugin work for this context?
+	 *
+	 * The component must use workflows and have categories, and must be allowed by the
+	 * allowedlist / forbiddenlist parameters.
+	 *
+	 * @param   string  $context  e.g. com_content.article
+	 *
+	 * @return  boolean
+	 */
+	protected function isSupported($context)
+	{
+		$context = (string) $context;
+
+		if (!$this->checkAllowedAndForbiddenlist($context)) {
+			return false;
+		}
+
+		$parts = explode('.', $context);
+
+		if (\count($parts) < 2 || $parts[0] === '' || $parts[1] === '') {
+			return false;
+		}
+
+		try {
+			$component = $this->app()->bootComponent($parts[0]);
+		} catch (\Exception) {
+			return false;
+		}
+
+		return $component instanceof WorkflowServiceInterface
+			&& $component->isWorkflowActive($context)
+			&& $component instanceof CategoryServiceInterface;
+	}
+
+	/**
+	 * The transition's revision action: draft, review, approved or "".
+	 */
+	private function action(mixed $transition): string
+	{
+		if (!\is_object($transition) || !isset($transition->options)) {
+			return '';
+		}
+
+		$options = $transition->options instanceof Registry ? $transition->options : new Registry($transition->options);
+		$action  = (string) $options->get('revision_category', '');
+
+		return \in_array($action, [RevisionStep::ACTION_DRAFT, RevisionStep::ACTION_REVIEW, RevisionStep::ACTION_APPROVED], true) ? $action : '';
+	}
+
+	/**
+	 * Before a revision starts: may this user, is the draft category set? Remembers the
+	 * original's stage and state, which the transition must not change.
+	 *
+	 * @return  boolean  true to stop the transition
+	 */
+	private function checkStart(string $context, int $pk): bool
+	{
+		if ((int) $this->params->get('revision_draft_category_id', 0) <= 0) {
+			return $this->refuse('PLG_WORKFLOW_REVISION_MESSAGE_NO_DRAFT_CATEGORY', $pk);
+		}
+
+		$user = $this->app()->getIdentity();
+
+		if (!$user instanceof User) {
+			return true;
+		}
+
+		$reason = $this->revisePolicy()->reason(
+			(int) $user->id,
+			array_values(array_map('intval', $user->getAuthorisedGroups())),
+			$this->service->authorOf($context, $pk),
+			(bool) $user->authorise('core.admin')
+		);
+
+		if ($reason !== StartDecision::Allowed) {
+			return $this->refuse('PLG_WORKFLOW_REVISION_MESSAGE_MAY_NOT_REVISE', $pk);
+		}
+
+		$this->starting[$context . ':' . $pk] = [
+			'stage' => $this->service->stageOf($context, $pk),
+			'state' => $this->service->stateOf($context, $pk),
+		];
+
+		return false;
+	}
+
+	/**
+	 * Before an approval: was the original changed meanwhile?
+	 *
+	 * @return  boolean  true to stop the transition
+	 */
+	private function checkApprove(RevisionRecord $record): bool
+	{
+		$current  = $this->service->modifiedOf($record->context, $record->originalId);
+		$decision = (new ConflictPolicy($this->params->get('on_conflict', ConflictPolicy::CONFIRM)))->decide($record, $current);
+
+		switch ($decision) {
+			case ConflictDecision::AskConfirmation:
+				$this->service->store()->markConflictSeen($record, $current);
+				$this->app()->enqueueMessage(
+					Text::sprintf('PLG_WORKFLOW_REVISION_MESSAGE_CONFLICT_CONFIRM', $record->originalId, (string) $current, $record->created),
+					'warning'
+				);
+
+				return true;
+
+			case ConflictDecision::Refuse:
+				$this->app()->enqueueMessage(
+					Text::sprintf('PLG_WORKFLOW_REVISION_MESSAGE_CONFLICT_REFUSED', $record->originalId, (string) $current, $record->created),
+					'error'
+				);
+
+				return true;
+
+			case ConflictDecision::ProceedWithWarning:
+				$this->approveWithWarning[$record->context . ':' . $record->originalId] = true;
+
+				return false;
+
+			default:
+				return false;
+		}
+	}
+
+	/**
+	 * Make the draft copy.
+	 */
+	private function start(string $context, int $pk, int $draftStageId): void
+	{
+		$key    = $context . ':' . $pk;
+		$before = $this->starting[$key] ?? ['stage' => 0, 'state' => null];
+		$user   = $this->app()->getIdentity();
+
+		unset($this->starting[$key]);
+
+		if (!$user instanceof User || $before['stage'] <= 0) {
+			// onWorkflowBeforeTransition did not let this start (or did not run).
+			return;
+		}
+
+		$result = $this->service->start(
+			$context,
+			$pk,
+			$before['stage'],
+			$draftStageId,
+			(int) $this->params->get('revision_draft_category_id', 0),
+			$user,
+			(bool) $this->params->get('copy_restricted_images', 1)
+		);
+
+		// A "start revision" transition must leave the published original as it was.
+		if ($before['state'] !== null && $this->service->stateOf($context, $pk) !== $before['state']) {
+			$this->service->restoreState($context, $pk, $before['state']);
+			$this->app()->enqueueMessage(Text::_('PLG_WORKFLOW_REVISION_MESSAGE_STATE_RESTORED'), 'warning');
+		}
+
+		$this->app()->enqueueMessage(Text::sprintf('PLG_WORKFLOW_REVISION_MESSAGE_STARTED', $pk, $result['record']->copyId), 'message');
+
+		if ($result['copied'] !== []) {
+			$this->app()->enqueueMessage(Text::plural('PLG_WORKFLOW_REVISION_MESSAGE_N_IMAGES_COPIED', \count($result['copied'])), 'message');
+		}
+	}
+
+	private function moveCopy(string $context, int $copyId, int $categoryId): void
+	{
+		if ($categoryId > 0) {
+			$this->service->moveCopy($context, $copyId, $categoryId);
+		}
+	}
+
+	/**
+	 * Copy the draft back over the original.
+	 */
+	private function approve(RevisionRecord $record): void
+	{
+		$this->service->approve($record, Text::sprintf('PLG_WORKFLOW_REVISION_VERSION_NOTE', $record->copyId));
+
+		if (isset($this->approveWithWarning[$record->context . ':' . $record->originalId])) {
+			$this->app()->enqueueMessage(Text::sprintf('PLG_WORKFLOW_REVISION_MESSAGE_CONFLICT_OVERWRITTEN', $record->originalId), 'warning');
+		}
+
+		$this->app()->enqueueMessage(Text::sprintf('PLG_WORKFLOW_REVISION_MESSAGE_APPROVED', $record->originalId), 'message');
+	}
+
+	/**
+	 * When a draft or an original goes (trash, delete), its revision ends.
+	 */
+	private function endRevisionOf(string $context, int $id): void
+	{
+		$store = $this->service->store();
+
+		if ($record = $store->forCopy($context, $id)) {
+			$store->remove($record);
+			$this->app()->enqueueMessage(Text::sprintf('PLG_WORKFLOW_REVISION_MESSAGE_DRAFT_GONE', $record->originalId), 'notice');
+
+			return;
+		}
+
+		if ($record = $store->forOriginal($context, $id)) {
+			$store->remove($record);
+			$this->app()->enqueueMessage(Text::sprintf('PLG_WORKFLOW_REVISION_MESSAGE_ORIGINAL_GONE', $record->copyId), 'warning');
+		}
+	}
+
+	/**
+	 * Show the editor of an original or a draft what is going on.
+	 */
+	private function noticeInItemForm(Form $form, mixed $data, string $context): void
+	{
+		$id = 0;
+
+		if (\is_object($data) && isset($data->id)) {
+			$id = (int) $data->id;
+		} elseif (\is_array($data) && isset($data['id'])) {
+			$id = (int) $data['id'];
+		}
+
+		if ($id === 0) {
+			$id = (int) $form->getValue('id');
+		}
+
+		$app = $this->app();
+
+		// Once per request: the form is prepared more than once.
+		if ($id <= 0 || !$app instanceof CMSWebApplicationInterface || $app->getInput()->getMethod() !== 'GET') {
+			return;
+		}
+
+		$store = $this->service->store();
+
+		if ($record = $store->forOriginal($context, $id)) {
+			$app->enqueueMessage(Text::sprintf('PLG_WORKFLOW_REVISION_NOTICE_ORIGINAL', $record->copyId), 'notice');
+		} elseif ($record = $store->forCopy($context, $id)) {
+			$app->enqueueMessage(Text::sprintf('PLG_WORKFLOW_REVISION_NOTICE_COPY', $record->originalId), 'notice');
+		}
+	}
+
+	/**
+	 * com_ajax task=start: start a revision of an article, then open the draft.
+	 */
+	private function startFromFrontend(): void
+	{
+		$app = $this->app();
+
+		if ($app instanceof CMSWebApplicationInterface) {
+			$app->redirect($this->startAndGetTarget($app));
+		}
+	}
+
+	/**
+	 * Start the revision; where to go next: the draft's edit form, or back with a message.
+	 */
+	private function startAndGetTarget(CMSWebApplicationInterface $app): string
+	{
+		$input  = $app->getInput();
+		$return = $this->returnUrl((string) $input->getBase64('return', ''));
+
+		if ($input->getMethod() !== 'POST' || !Session::checkToken('post')) {
+			$app->enqueueMessage(Text::_('JINVALID_TOKEN_NOTICE'), 'error');
+
+			return $return;
+		}
+
+		$user = $app->getIdentity();
+		$id   = $input->getInt('id', 0);
+
+		if (!$user instanceof User || $user->guest || $id <= 0 || !$this->isSupported(self::ARTICLE)) {
+			$app->enqueueMessage(Text::_('JERROR_ALERTNOAUTHOR'), 'error');
+
+			return $return;
+		}
+
+		$options = $this->startOptions()->forItem(self::ARTICLE, $id, $this->service->authorOf(self::ARTICLE, $id), $user);
+
+		if ($options['decision'] === StartDecision::ContinueOwn) {
+			return $this->editUrl($options['copy'], $return);
+		}
+
+		if ($options['decision'] !== StartDecision::Allowed || $this->service->stateOf(self::ARTICLE, $id) !== 1) {
+			$key = match ($options['decision']) {
+				StartDecision::Guest             => 'PLG_WORKFLOW_REVISION_MESSAGE_CANNOT_START_GUEST',
+				StartDecision::NotAuthor         => 'PLG_WORKFLOW_REVISION_MESSAGE_CANNOT_START_NOT_AUTHOR',
+				StartDecision::NotInGroup        => 'PLG_WORKFLOW_REVISION_MESSAGE_CANNOT_START_NOT_IN_GROUP',
+				StartDecision::InRevisionByOther => 'PLG_WORKFLOW_REVISION_MESSAGE_CANNOT_START_OTHER',
+				StartDecision::NoTransition      => 'PLG_WORKFLOW_REVISION_MESSAGE_CANNOT_START_NO_TRANSITION',
+				default                          => 'PLG_WORKFLOW_REVISION_MESSAGE_CANNOT_START_NOT_PUBLISHED',
+			};
+
+			$app->enqueueMessage(Text::_($key), 'error');
+
+			return $return;
+		}
+
+		// Core's transition: checks the user may run it, runs the workflow plugins (this one too).
+		$workflow = new Workflow(self::ARTICLE, $app);
+
+		if (!$workflow->executeTransition([$id], $options['transition'])) {
+			return $return;
+		}
+
+		$record = $this->service->store()->forOriginal(self::ARTICLE, $id);
+
+		return $record !== null ? $this->editUrl($record->copyId, $return) : $return;
+	}
+
+	/**
+	 * com_ajax task=list: the published articles of the current user, with what they can do.
+	 */
+	private function myArticles(): string
+	{
+		$app  = $this->app();
+		$user = $app->getIdentity();
+
+		if ($app instanceof CMSWebApplicationInterface) {
+			$document = $app->getDocument();
+
+			if ($document instanceof HtmlDocument) {
+				$document->setTitle(Text::_('PLG_WORKFLOW_REVISION_MY_ARTICLES'));
+			}
+		}
+
+		if (!$user instanceof User || $user->guest) {
+			return $this->render('myarticles', ['guest' => true, 'articles' => [], 'drafts' => [], 'startUrl' => '', 'returnUrl' => '']);
+		}
+
+		$self     = (string) Uri::getInstance();
+		$options  = $this->startOptions();
+		$articles = [];
+
+		foreach ($this->publishedArticlesOf((int) $user->id) as $row) {
+			$option = $options->forItem(self::ARTICLE, (int) $row['id'], (int) $user->id, $user);
+
+			$articles[] = [
+				'id'       => (int) $row['id'],
+				'title'    => (string) $row['title'],
+				'category' => (string) $row['category'],
+				'url'      => Route::_('index.php?option=com_content&view=article&id=' . (int) $row['id'] . '&catid=' . (int) $row['catid']),
+				'decision' => $option['decision'],
+				'editUrl'  => $option['copy'] > 0 ? $this->editUrl($option['copy'], $self) : '',
+			];
+		}
+
+		$drafts = [];
+
+		foreach ($this->service->store()->startedBy((int) $user->id, self::ARTICLE) as $record) {
+			$drafts[] = [
+				'originalId' => $record->originalId,
+				'copyId'     => $record->copyId,
+				'title'      => $this->titleOf($record->copyId),
+				'created'    => $record->created,
+				'editUrl'    => $this->editUrl($record->copyId, $self),
+			];
+		}
+
+		return $this->render('myarticles', [
+			'guest'     => false,
+			'articles'  => $articles,
+			'drafts'    => $drafts,
+			'startUrl'  => $this->ajaxUrl('raw'),
+			'returnUrl' => base64_encode($self),
+		]);
+	}
+
+	/**
+	 * The published articles of a user, newest change first (at most 100).
+	 *
+	 * @return  list<array<string, mixed>>
+	 */
+	private function publishedArticlesOf(int $userId): array
+	{
+		$db      = $this->getDatabase();
+		$context = self::ARTICLE;
+		$query   = $db->createQuery()
+			->select($db->quoteName(['a.id', 'a.title', 'a.catid']))
+			->select($db->quoteName('c.title', 'category'))
+			->from($db->quoteName('#__content', 'a'))
+			->join('LEFT', $db->quoteName('#__categories', 'c'), $db->quoteName('c.id') . ' = ' . $db->quoteName('a.catid'))
+			->join(
+				'INNER',
+				$db->quoteName('#__workflow_associations', 'w'),
+				$db->quoteName('w.item_id') . ' = ' . $db->quoteName('a.id') . ' AND ' . $db->quoteName('w.extension') . ' = :context'
+			)
+			->where($db->quoteName('a.created_by') . ' = :userId')
+			->where($db->quoteName('a.state') . ' = 1')
+			->order($db->quoteName('a.modified') . ' DESC')
+			->setLimit(100)
+			->bind(':context', $context)
+			->bind(':userId', $userId, ParameterType::INTEGER);
+
+		return array_values($db->setQuery($query)->loadAssocList());
+	}
+
+	private function titleOf(int $articleId): string
+	{
+		$db    = $this->getDatabase();
+		$query = $db->createQuery()
+			->select($db->quoteName('title'))
+			->from($db->quoteName('#__content'))
+			->where($db->quoteName('id') . ' = :id')
+			->bind(':id', $articleId, ParameterType::INTEGER);
+
+		return (string) $db->setQuery($query)->loadResult();
+	}
+
+	private function startOptions(): StartOptions
+	{
+		return new StartOptions($this->getDatabase(), $this->service->store(), $this->revisePolicy(), $this->getWorkflowFilter());
+	}
+
+	private function revisePolicy(): RevisePolicy
+	{
+		return new RevisePolicy($this->params->get('revise_groups', []), $this->params->get('revise_others_groups', []));
+	}
+
+	/**
+	 * Render a layout of tmpl/, which a template can override in html/plg_workflow_revision/.
+	 *
+	 * @param   array<string, mixed>  $displayData  The layout's data
+	 */
+	private function render(string $layout, array $displayData): string
+	{
+		$path = PluginHelper::getLayoutPath('workflow', 'revision', $layout);
+
+		if (!is_file($path)) {
+			return '';
+		}
+
+		ob_start();
+
+		(static function (string $path, array $displayData): void {
+			include $path;
+		})($path, $displayData);
+
+		return (string) ob_get_clean();
+	}
+
+	private function ajaxUrl(string $format): string
+	{
+		return Route::_('index.php?option=com_ajax&group=workflow&plugin=revision&format=' . $format, false);
+	}
+
+	/**
+	 * The frontend edit form of a draft copy.
+	 */
+	private function editUrl(int $copyId, string $return): string
+	{
+		return Route::_('index.php?option=com_content&task=article.edit&a_id=' . $copyId . '&return=' . base64_encode($return), false);
+	}
+
+	/**
+	 * Where to go back to: the given (base64) URL if it is of this site, else the home page.
+	 */
+	private function returnUrl(string $base64): string
+	{
+		$url = $base64 !== '' ? (string) base64_decode($base64, true) : '';
+
+		return $url !== '' && Uri::isInternal($url) ? $url : Uri::root();
+	}
+
+	/**
+	 * The item context of a model event: "com_content.form" is the frontend article form.
+	 */
+	private function itemContext(string $context): ?string
+	{
+		$context = $context === 'com_content.form' ? self::ARTICLE : $context;
+
+		return $this->isSupported($context) ? $context : null;
+	}
+
+	/**
+	 * Enqueue a refusal message.
+	 *
+	 * @return  true
+	 */
+	private function refuse(string $key, int $pk): bool
+	{
+		$this->app()->enqueueMessage(Text::sprintf($key, $pk), 'warning');
+
+		return true;
+	}
+
+	/**
+	 * The application; the service provider always sets it.
+	 */
+	private function app(): CMSApplicationInterface
+	{
+		$app = $this->getApplication();
+
+		if ($app === null) {
+			throw new \LogicException('The Workflow - Revision plugin has no application.');
+		}
+
+		return $app;
+	}
+}

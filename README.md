@@ -1,0 +1,133 @@
+# Workflow - Revision
+
+A Joomla 6 workflow plugin: **revise a published item without unpublishing it**, in the
+workflows you choose.
+
+A transition with the action *Revision: draft* makes a draft copy of a published article.
+The article itself stays published, in its stage, as it was. The draft is edited, sent
+for review and, when a transition with *Revision: approved* is run on it, copied back over
+the original. The draft's version history becomes part of the original's, and the draft is
+deleted.
+
+```
+ Published ──Start revision──▶ (the original stays Published)
+                               + draft copy in "Revision Draft"
+                                  │  edit, save, ...
+                                  ▼
+                               draft in "Revision Review"   ◀──Back to draft──
+                                  │
+                              Approve revision
+                                  ▼
+                               copied back over the original; draft deleted
+```
+
+## What is copied, and what is kept
+
+The draft is a new item of the reviser: unpublished, not featured, in the Revision Draft
+category, with its own asset (permissions), its own workflow association, a unique alias
+(`<alias>-revision`, `-revision-2`, ...), and the original's tags and custom field values.
+
+On approval only the **content** goes back: title, text, images, URLs, attributes, meta
+data, note and the custom field values and tags. The original keeps its ID, alias,
+category, state, featured, author, publishing dates, access, language, hits and ordering.
+The save goes through the component's model, so it is a normal edit: a new version
+("Revision approved" as note), Smart Search, cache and the usual save events.
+
+The versions of the draft are moved to the original (and rewritten to carry the original's
+ID, category and alias), so the history shows each step of the revision.
+
+## When the original changes during a revision
+
+Someone may edit the original while its revision is in progress. The option **Changed
+During Revision** decides what approval does then:
+
+- *Ask for confirmation* (default): the first approval is refused with a message; running
+  the transition again copies the revision back;
+- *Warn*: approve, with a warning;
+- *Refuse*: never copy back over a changed original; discard the revision and start a
+  new one from the changed original.
+
+## Ending a revision
+
+Trashing or deleting the draft ends the revision (a transition that trashes it, for
+instance "Discard revision"). The original stays as it is.
+
+## Who may start a revision
+
+- By default only the **author** (`created_by`) of the article.
+- **May Revise Their Own Items** limits that to authors in some user groups.
+- **May Revise Items of Others**: user groups that may revise any article (editors).
+- In all cases the user must also be allowed to execute the transition
+  (`core.execute.transition`), as for any transition; Super Users always may.
+
+## How an author starts one
+
+Two prototypes, see [docs/selecting-articles.md](docs/selecting-articles.md):
+
+- a **Revise** button above the article on the site (needs the article layout override in
+  `overrides/html/com_content/article/default.php`), which starts the revision and opens
+  the draft in the frontend editor; when the revision exists, it becomes *Continue your
+  revision*;
+- a **My articles** page: `index.php?option=com_ajax&group=workflow&plugin=revision&format=html&task=list`
+  (link it from a menu item of type *System Links → URL*), listing the user's drafts and
+  their published articles with a Revise button.
+
+## Images and Restricted FS
+
+When the [Restricted FS](https://github.com/dgrammatiko/restrictedfs) plugin jails the
+reviser in their own media folder, they cannot pick the article's existing images in the
+media field or the editor. With **Copy Media for Restricted Users** on, the images the draft
+refers to outside the reviser's folder are copied into
+`<their folder>/revision-<article id>/` and the draft refers to the copies. On approval the
+paths are kept as they are in the draft. See [docs/images.md](docs/images.md) for how
+Restricted FS works and the options for the final image folder.
+
+## Included and excluded workflows
+
+Like Joomla's own workflow plugins, the plugin can be limited to components (Allowed /
+Forbidden Extensions). It can also be limited to workflows:
+
+| Included Workflows | Excluded Workflows | The plugin works in |
+|---|---|---|
+| empty | empty | all workflows |
+| some | empty | only those |
+| empty | some | all except those |
+| some | some | the included ones that are not excluded |
+
+A workflow cannot be both included and excluded: the plugin form refuses to save that. The
+plugin only works in workflows of components that have categories.
+
+## Installing
+
+Download the zip of the latest [release](https://github.com/HermanPeeren/plg_workflow_revision/releases)
+and install it in System → Install → Extensions.
+
+The plugin is installed **disabled**. First:
+
+1. create the categories **Revision Draft** (and optionally **Revision Review**), not
+   accessible to visitors, in the workflow's category tree;
+2. set them, the workflows and the other options in Plugins → Workflow - Revision;
+3. in the workflow: a stage for the draft (and one for review), and transitions with the
+   Revision action: *draft* from Published to the draft stage (executable by authors),
+   *review*, and *approved* back to Published (executable by publishers);
+4. for the Revise button: copy the article override into your template.
+
+Then enable the plugin.
+
+Requires Joomla 6.1 or later and PHP 8.3 or later.
+
+## Known limits
+
+See [docs/development.md](docs/development.md#known-limits). Development:
+[docs/development.md](docs/development.md); security:
+[docs/security-review.md](docs/security-review.md).
+
+## Origin
+
+A rewrite of the revision plugin in
+[workflow-plugins](https://github.com/HermanPeeren/workflow-plugins), with the shared
+workflow filter of [Workflow - Category](https://github.com/HermanPeeren/plg_workflow_category).
+
+## License
+
+GNU General Public License version 3 or later; see [LICENSE](LICENSE).

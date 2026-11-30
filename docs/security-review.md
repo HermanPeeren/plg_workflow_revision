@@ -1,0 +1,134 @@
+# Security review
+
+The plugin is checked against every point of the Security section of the Joomla
+Programmers Manual (<https://manual.joomla.org/docs/next/security/>), including the two
+chapters it refers to: server-side form validation and Input.
+
+This review is a **release step**: before a version is tagged, go through the checklist at
+the end. The rules that can be checked automatically are tested on every run in
+`tests/Unit/SecurityTest.php` (part of `composer test`, so of CI).
+
+Last full review: none yet (1.0.0 not released).
+
+## What is input here
+
+1. **The plugin's parameters** (extensions, workflows, categories, groups, conflict mode,
+   media copying): filled in by a user who may manage plugins.
+2. **The transition action** (Revision: draft / review / approved): filled in by a user
+   who may edit workflows.
+3. **Running a transition** on an item, in the backend or the frontend edit form or the
+   articles list: Joomla checks that the user may execute it; the plugin decides what the
+   revision step does.
+4. **The plugin's own entry point**, `com_ajax` `plugin=revision group=workflow`:
+   `task=start` with an article ID and a return URL, and `task=list`. This is the input
+   that matters most: any visitor can send it.
+5. **The content of the item** (text and images JSON): the paths in it decide which files
+   are copied for a jailed reviser.
+
+## Fundamentals
+
+### No 1: all user input is evil
+
+| Input | Filtered / validated | Where |
+|---|---|---|
+| Transition action | `filter="word"`, then only `draft`, `review`, `approved` mean something | `forms/action.xml`, `RevisionStep::resolve()` |
+| Included / excluded workflows | Normalised to positive integers; a workflow in both lists refused | `WorkflowFilter`, `WorkflowlistsRule` |
+| Groups, categories | `intarray` / `integer` filters; normalised again in the policies | `revision.xml`, `RevisePolicy` |
+| Conflict mode | Unknown values become *confirm* | `ConflictPolicy` |
+| `task=start`: method, token | POST only, `Session::checkToken('post')`, logged in | `Revision::startAndGetTarget()` |
+| `task=start`: article ID | Integer; the article must exist, be in a supported, included workflow, in a stage with a *draft* transition the user may execute, and the user must pass RevisePolicy; then Joomla's `Workflow::executeTransition()` checks the transition again | `StartOptions::forItem()`, `RevisePolicy` |
+| `task=start`: return URL | Base64, decoded and only used when `Uri::isInternal()` | `Revision::returnUrl()` |
+| Paths in the item's content | Only relative paths under the local filesystem's folders, or URLs of the site itself; `..`, backslashes, NUL, other hosts and schemes ignored; on disk again checked with `realpath()` to stay below the site root; nothing is overwritten | `MediaPaths`, `LocalFileStore` |
+
+### No 2: client-side security is no security
+
+The Revise button is only shown to users who may start a revision, but the request it sends
+is checked completely on the server. Cypress posts a start request for another author's
+article (refused) and one without the token (refused).
+
+### No 3: don't do your own crypto
+
+There is no cryptography. The CSRF token is Joomla's.
+
+### No 4: no security by obscurity
+
+The protections are documented here and in the code.
+
+### No 5: reduce the attack surface
+
+Core is used wherever it exists: the workflow component and its transition permission and
+events, `Workflow::executeTransition()` for the frontend start, the component's tables and
+admin model for storing (assets, tags, versions, events), the Form system, the query
+builder. The only own entry point is the com_ajax handler; the only own table is
+`#__workflow_revisions`.
+
+## Common vulnerabilities
+
+### XSS
+
+The layouts output language strings, integers and escaped values
+(`htmlspecialchars` via `$e()` for titles and URLs). Messages are language strings with
+`Text::sprintf()` of integers or escaped titles. `SecurityTest::testMessagesAreLanguageStrings`
+checks that no message is a raw variable. Rewritten attribute values in the draft's HTML
+are escaped with `htmlspecialchars()`.
+
+### SQL injection
+
+All queries use `createQuery()` with bound parameters (`bind()`, `whereIn()`) and quoted
+names. `SecurityTest::testQueriesBindTheirValues` checks for `quote()` of variables and
+values concatenated into queries.
+
+### File system
+
+Files are only copied (never moved, deleted or overwritten), only for a user Restricted FS
+jails, only from below the site root into that user's own folder, and only files the item
+already refers to. `LocalFileStore` refuses absolute paths, `..`, and symlinked folders
+that lead outside the site. See `LocalFileStoreTest`.
+
+### Unrestricted file uploads
+
+None.
+
+### CSRF
+
+`task=start` changes data: POST with the form token. `task=list` only reads. Everything
+else goes through Joomla's own forms.
+
+### Direct file access
+
+Every PHP file starts with `defined('_JEXEC') or die;` (checked by `SecurityTest`).
+
+### Dangerous functions
+
+No `eval`, `exec`, `unserialize` etc. (checked by `SecurityTest`).
+
+### Access control
+
+- Changing the plugin or a transition needs the rights to manage plugins / workflows.
+- Starting a revision needs the transition permission and RevisePolicy (author, or groups);
+  Joomla checks the transition again when it runs it.
+- Editing the draft needs the normal edit rights in the Revision Draft category; the
+  draft gets its own asset, so the original's permissions are not copied to it.
+- Approving needs the permission of the *approved* transition. The copy-back saves through
+  the admin model in that request; it does not check `core.edit` on the original again:
+  the permission to approve is the permission to change the original.
+- My articles only lists the logged-in user's own articles and drafts.
+
+## Known limits
+
+- Copied images are not removed when a revision is discarded.
+- See also [development.md](development.md#known-limits).
+
+## Release checklist
+
+- [ ] `composer test` passes, including `SecurityTest`.
+- [ ] `composer analyse` passes.
+- [ ] The Cypress specs pass on the development site.
+- [ ] New form fields have a filter, and the values are validated where they are used.
+- [ ] New queries use `bind()` / `whereIn()`.
+- [ ] New output is a language string or escaped.
+- [ ] Any new entry point checks method, token, login and RevisePolicy on the server.
+- [ ] Any new file operation stays below the site root and never overwrites.
+- [ ] Dependencies: `composer audit` reports nothing.
+- [ ] Walk through the manual's Security section once more for anything new.
+- [ ] Set "Last full review" above to the version and date.

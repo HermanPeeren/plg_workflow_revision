@@ -1,0 +1,153 @@
+name: Release
+
+# Pushing a tag v<version> is the whole release procedure: the checks run, the
+# package is built and attached to a GitHub release, and updates.xml on main gets
+# the new version, so sites with the plugin see the update.
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Set up PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: zip, curl, dom
+          coverage: none
+
+      - name: The tag must match the manifest
+        run: |
+          TAG="${GITHUB_REF_NAME#v}"
+          MANIFEST=$(php -r '$f = glob("src/*.xml"); echo trim((string) simplexml_load_file($f[0])->version);')
+          echo "tag: $TAG   manifest: $MANIFEST"
+          if [ "$TAG" != "$MANIFEST" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match the manifest version $MANIFEST. Bump the manifest, or tag the version it already carries."
+            exit 1
+          fi
+
+      # A new version of a plugin with tables needs a schema file of its own, or
+      # Joomla records the wrong schema version on update.
+      - name: The manifest version must have a schema file
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          for dir in src/plugins/*/*/sql/updates/*; do
+            [ -d "$dir" ] || continue
+            if [ ! -f "$dir/${VERSION}.sql" ]; then
+              echo "::error::No $dir/${VERSION}.sql. Add one, even if it only holds a comment."
+              exit 1
+            fi
+          done
+
+      # The security review is a release step: docs/security-review.md records the
+      # version it was last done for, and that must be the version being released.
+      - name: The security review must be done for this version
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          if ! grep -q "^Last full review: ${VERSION}," docs/security-review.md; then
+            echo "::error::docs/security-review.md was not reviewed for ${VERSION}. Go through its release checklist and update the 'Last full review' line."
+            exit 1
+          fi
+
+      - name: Install dependencies
+        run: composer install --prefer-dist --no-progress
+
+      - name: Fetch Joomla
+        run: |
+          url="https://github.com/joomla/joomla-cms/releases/download/${JOOMLA_VERSION}/Joomla_${JOOMLA_VERSION}-Stable-Full_Package.tar.gz"
+          curl -sSL -o joomla.tar.gz "$url"
+          mkdir -p joomla
+          tar -xzf joomla.tar.gz -C joomla
+        env:
+          JOOMLA_VERSION: 6.2.1
+
+      - name: Unit tests
+        run: composer test
+
+      - name: Static analysis
+        run: composer analyse
+
+      - name: Coding standards
+        run: composer cs
+
+      - name: Known vulnerabilities in dependencies
+        run: composer audit
+
+      - name: Build the package
+        run: php build/build.php
+
+      # The package is what people install, so its contents are asserted once
+      # rather than the build script being trusted forever.
+      - name: The package must be installable
+        run: |
+          php -r '
+            $manifest = simplexml_load_file(glob("src/*.xml")[0]);
+            $zip      = new ZipArchive();
+            $zip->open(glob("build/" . $manifest->name . "-*.zip")[0]);
+
+            $names = [];
+            for ($i = 0; $i < $zip->numFiles; $i++) {
+                $names[] = $zip->getNameIndex($i);
+            }
+
+            $bad = array_filter($names, static fn (string $n): bool => str_contains($n, "\\"));
+            if ($bad !== []) {
+                fwrite(STDERR, "Windows separators in the package:\n  " . implode("\n  ", $bad) . "\n");
+                exit(1);
+            }
+
+            $folder   = (string) $manifest->files["folder"];
+            $required = [basename(glob("src/*.xml")[0]), "$folder/services/provider.php"];
+
+            if (isset($manifest->scriptfile)) {
+                $required[] = (string) $manifest->scriptfile;
+            }
+
+            foreach (["", ".sys"] as $suffix) {
+                $required[] = "$folder/language/en-GB/" . $manifest->name . "$suffix.ini";
+            }
+
+            foreach ($required as $file) {
+                if (!in_array($file, $names, true)) {
+                    fwrite(STDERR, "Package has no {$file}.\n");
+                    exit(1);
+                }
+            }
+
+            echo "package holds " . count($names) . " files\n";
+          '
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          NAME=$(php -r 'echo trim((string) simplexml_load_file(glob("src/*.xml")[0])->name);')
+          gh release create "$GITHUB_REF_NAME" \
+            build/${NAME}-*.zip \
+            --title "$NAME $GITHUB_REF_NAME" \
+            --generate-notes
+
+      # Joomla reads updates.xml from main (see <updateservers> in the manifest).
+      - name: Announce the release on the update server
+        run: |
+          NAME=$(php -r 'echo trim((string) simplexml_load_file(glob("src/*.xml")[0])->name);')
+          cp build/${NAME}-*.zip /tmp/
+          git checkout main
+          git pull --ff-only origin main
+          php tools/add-update.php /tmp/${NAME}-${GITHUB_REF_NAME#v}.zip
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add updates.xml
+          git commit -m "updates.xml: ${GITHUB_REF_NAME}"
+          git push origin main

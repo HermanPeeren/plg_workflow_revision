@@ -1,0 +1,110 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Yepr\Plugin\Workflow\Revision\Tests\Unit\Media;
+
+use PHPUnit\Framework\TestCase;
+use Yepr\Plugin\Workflow\Revision\Media\LocalFileStore;
+
+/**
+ * Files below a site root, in a temporary folder.
+ */
+final class LocalFileStoreTest extends TestCase
+{
+    private string $root;
+
+    protected function setUp(): void
+    {
+        $this->root = sys_get_temp_dir() . '/plg-workflow-revision-' . bin2hex(random_bytes(6));
+        mkdir($this->root . '/site/images/sub', 0777, true);
+        file_put_contents($this->root . '/site/images/a.jpg', 'A');
+        file_put_contents($this->root . '/site/images/sub/b.jpg', 'B');
+        file_put_contents($this->root . '/site/images/a-same.jpg', 'A');
+        file_put_contents($this->root . '/secret.txt', 'S');
+    }
+
+    protected function tearDown(): void
+    {
+        $this->remove($this->root);
+    }
+
+    private function remove(string $path): void
+    {
+        if (is_dir($path) && !is_link($path)) {
+            foreach (scandir($path) ?: [] as $entry) {
+                if ($entry !== '.' && $entry !== '..') {
+                    $this->remove($path . '/' . $entry);
+                }
+            }
+
+            rmdir($path);
+        } elseif (file_exists($path) || is_link($path)) {
+            unlink($path);
+        }
+    }
+
+    private function store(): LocalFileStore
+    {
+        return new LocalFileStore($this->root . '/site');
+    }
+
+    public function testANonExistingRoot(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+
+        new LocalFileStore($this->root . '/nowhere');
+    }
+
+    public function testIsFile(): void
+    {
+        $store = $this->store();
+
+        self::assertTrue($store->isFile('images/a.jpg'));
+        self::assertTrue($store->isFile('images/sub/b.jpg'));
+        self::assertFalse($store->isFile('images/sub'), 'a folder');
+        self::assertFalse($store->isFile('images/none.jpg'));
+        self::assertFalse($store->isFile('../secret.txt'));
+        self::assertFalse($store->isFile('images/../../secret.txt'));
+        self::assertFalse($store->isFile($this->root . '/secret.txt'), 'absolute');
+        self::assertFalse($store->isFile(''));
+    }
+
+    public function testSameContent(): void
+    {
+        $store = $this->store();
+
+        self::assertTrue($store->sameContent('images/a.jpg', 'images/a-same.jpg'));
+        self::assertFalse($store->sameContent('images/a.jpg', 'images/sub/b.jpg'));
+        self::assertFalse($store->sameContent('images/a.jpg', 'images/none.jpg'));
+    }
+
+    public function testCopyMakesTheFolders(): void
+    {
+        $this->store()->copy('images/sub/b.jpg', 'images/users/author/revision-1/sub/b.jpg');
+
+        self::assertSame('B', file_get_contents($this->root . '/site/images/users/author/revision-1/sub/b.jpg'));
+    }
+
+    public function testCopyNeverOverwrites(): void
+    {
+        $this->expectException(\RuntimeException::class);
+
+        $this->store()->copy('images/sub/b.jpg', 'images/a.jpg');
+    }
+
+    public function testCopyStaysInTheSite(): void
+    {
+        $store = $this->store();
+
+        foreach ([['../secret.txt', 'images/s.txt'], ['images/a.jpg', '../a.jpg'], ['images/none.jpg', 'images/n.jpg']] as [$from, $to]) {
+            try {
+                $store->copy($from, $to);
+                self::fail('copied ' . $from . ' to ' . $to);
+            } catch (\RuntimeException) {
+                self::assertFileDoesNotExist($this->root . '/a.jpg');
+                self::assertFileDoesNotExist($this->root . '/site/images/s.txt');
+            }
+        }
+    }
+}

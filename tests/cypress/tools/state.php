@@ -1,0 +1,112 @@
+<?php
+
+/**
+ * For the Cypress specs: the state of the development site, as JSON.
+ *
+ *   php tests/cypress/tools/state.php article <id>     an article with its stage, tags, field values, versions
+ *   php tests/cypress/tools/state.php revision <id>    the revision of which <id> is the original (or null)
+ *   php tests/cypress/tools/state.php plugin           the plugin's extension id and params
+ *   php tests/cypress/tools/state.php file <path>      does images/... exist below the site root
+ *   php tests/cypress/tools/state.php touch <id>       change an article as an editor would (for conflicts)
+ *   php tests/cypress/tools/state.php checkin <id>     check an article in (a user left its edit form open)
+ *   php tests/cypress/tools/state.php params <json>    merge JSON into the plugin's params
+ */
+
+declare(strict_types=1);
+
+$site   = __DIR__ . '/../../../joomla';
+$config = $site . '/configuration.php';
+
+if (!is_file($config)) {
+    fwrite(STDERR, "No Joomla site at {$site}.\n");
+    exit(1);
+}
+
+\define('_JEXEC', 1);
+require $config;
+
+$c  = new JConfig();
+$db = new mysqli($c->host, $c->user, $c->password, $c->db);
+$p  = $c->dbprefix;
+
+$what = $argv[1] ?? '';
+$arg  = $argv[2] ?? '';
+
+/**
+ * @return  list<array<string, mixed>>
+ */
+$rows = static function (string $sql, string $types = '', mixed ...$values) use ($db): array {
+    $statement = $db->prepare($sql);
+
+    if ($types !== '') {
+        $statement->bind_param($types, ...$values);
+    }
+
+    $statement->execute();
+    $result = $statement->get_result();
+
+    return $result === false ? [] : array_values($result->fetch_all(MYSQLI_ASSOC));
+};
+
+switch ($what) {
+    case 'article':
+        $id      = (int) $arg;
+        $article = $rows(
+            "SELECT c.id, c.title, c.alias, c.catid, c.state, c.featured, c.created_by, c.modified, c.introtext, c.fulltext,
+                    c.images, c.asset_id, a.stage_id
+               FROM {$p}content c
+               LEFT JOIN {$p}workflow_associations a ON a.item_id = c.id AND a.extension = 'com_content.article'
+              WHERE c.id = ?",
+            'i',
+            $id
+        )[0] ?? null;
+
+        if ($article !== null) {
+            $itemId              = 'com_content.article.' . $id;
+            $article['tags']     = array_column($rows("SELECT tag_id FROM {$p}contentitem_tag_map WHERE type_alias = 'com_content.article' AND content_item_id = ?", 'i', $id), 'tag_id');
+            $article['fields']   = array_column($rows("SELECT value FROM {$p}fields_values WHERE item_id = ?", 's', (string) $id), 'value');
+            $article['versions'] = $rows("SELECT version_id, version_note, is_current, version_data FROM {$p}history WHERE item_id = ? ORDER BY version_id", 's', $itemId);
+            $article['frontpage'] = \count($rows("SELECT content_id FROM {$p}content_frontpage WHERE content_id = ?", 'i', $id));
+            $article['asset']    = $rows("SELECT id, parent_id, rules FROM {$p}assets WHERE name = ?", 's', 'com_content.article.' . $id)[0] ?? null;
+        }
+
+        echo json_encode($article) . "\n";
+        break;
+
+    case 'revision':
+        echo json_encode($rows("SELECT * FROM {$p}workflow_revisions WHERE original_id = ?", 'i', (int) $arg)[0] ?? null) . "\n";
+        break;
+
+    case 'plugin':
+        echo json_encode($rows("SELECT extension_id, enabled, params FROM {$p}extensions WHERE type = 'plugin' AND folder = 'workflow' AND element = 'revision'")[0]) . "\n";
+        break;
+
+    case 'file':
+        $path = str_replace('..', '', $arg);
+        echo json_encode(['exists' => file_exists($site . '/' . $path)]) . "\n";
+        break;
+
+    case 'touch':
+        $id = (int) $arg;
+        $rows("UPDATE {$p}content SET `fulltext` = CONCAT(`fulltext`, '<p>Changed by an editor.</p>'), modified = DATE_ADD(modified, INTERVAL 1 MINUTE) WHERE id = ?", 'i', $id);
+        echo json_encode(['touched' => $id]) . "\n";
+        break;
+
+    case 'checkin':
+        $id = (int) $arg;
+        $rows("UPDATE {$p}content SET checked_out = NULL, checked_out_time = NULL WHERE id = ?", 'i', $id);
+        echo json_encode(['checkedin' => $id]) . "
+";
+        break;
+
+    case 'params':
+        $current = json_decode((string) ($rows("SELECT params FROM {$p}extensions WHERE type = 'plugin' AND folder = 'workflow' AND element = 'revision'")[0]['params'] ?? '{}'), true);
+        $params  = json_encode(array_merge(\is_array($current) ? $current : [], (array) json_decode($arg, true)));
+        $rows("UPDATE {$p}extensions SET params = ? WHERE type = 'plugin' AND folder = 'workflow' AND element = 'revision'", 's', $params);
+        echo $params . "\n";
+        break;
+
+    default:
+        fwrite(STDERR, "Unknown: {$what}\n");
+        exit(1);
+}

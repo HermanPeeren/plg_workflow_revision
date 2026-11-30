@@ -1,0 +1,40 @@
+includes:
+    - vendor/phpstan/phpstan-deprecation-rules/rules.neon
+
+parameters:
+    level: 8
+
+    tmpDir: .phpstan-cache
+
+    paths:
+        - src/plugins/workflow/revision/src
+        - src/plugins/workflow/revision/services
+        - src/script.php
+        - tests
+        - build
+        - tools
+
+    # Joomla is reference material: CMSPlugin, WorkflowPluginTrait, the events, the
+    # tables and the database classes. /joomla is git-ignored; see docs/development.md.
+    # CI fetches its own.
+    scanDirectories:
+        - joomla/libraries
+        - joomla/administrator/components
+
+    bootstrapFiles:
+        - tools/phpstan-bootstrap.php
+
+    excludePaths:
+        analyse:
+            - tests/cypress/*
+
+    ignoreErrors:
+        # DatabaseInterface::quoteName() is documented as `array|string` because it
+        # takes either and returns the same kind. Given one string it returns one string.
+        -
+            message: '#(Parameter \#[12] \$\w+ of method Joomla\\Database\\QueryInterface::(from|delete|update|insert|select|where|set|whereIn|whereNotIn|join|order)\(\) expects .+, array\|string given|Binary operation "\." between .*array\|string.* results in an error)#'
+            paths:
+                - src/plugins/workflow/revision/src
+                - tools/setup-test-site.php
+
+    treatPhpDocTypesAsCertain: false

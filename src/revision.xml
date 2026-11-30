@@ -1,0 +1,180 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<extension type="plugin" group="workflow" method="upgrade">
+	<name>plg_workflow_revision</name>
+	<author>Herman Peeren</author>
+	<creationDate>2026-11</creationDate>
+	<copyright>Copyright (C) 2026 Yepr, Herman Peeren. All rights reserved.</copyright>
+	<license>GNU General Public License version 3 or later; see LICENSE.txt</license>
+	<authorUrl>https://yepr.nl</authorUrl>
+	<version>1.0.0</version>
+	<description>PLG_WORKFLOW_REVISION_XML_DESCRIPTION</description>
+	<namespace path="src">Yepr\Plugin\Workflow\Revision</namespace>
+	<scriptfile>script.php</scriptfile>
+
+	<files folder="plugins/workflow/revision">
+		<folder plugin="revision">services</folder>
+		<folder>forms</folder>
+		<folder>language</folder>
+		<folder>sql</folder>
+		<folder>src</folder>
+		<folder>tmpl</folder>
+	</files>
+
+	<install>
+		<sql>
+			<file driver="mysql" charset="utf8">sql/install.mysql.sql</file>
+			<file driver="postgresql" charset="utf8">sql/install.postgresql.sql</file>
+		</sql>
+	</install>
+
+	<uninstall>
+		<sql>
+			<file driver="mysql" charset="utf8">sql/uninstall.mysql.sql</file>
+			<file driver="postgresql" charset="utf8">sql/uninstall.postgresql.sql</file>
+		</sql>
+	</uninstall>
+
+	<update>
+		<schemas>
+			<schemapath type="mysql">sql/updates/mysql</schemapath>
+			<schemapath type="postgresql">sql/updates/postgresql</schemapath>
+		</schemas>
+	</update>
+
+	<config>
+		<fields name="params">
+			<fieldset
+				name="basic"
+				addfieldprefix="Yepr\Plugin\Workflow\Revision\Field"
+				addruleprefix="Yepr\Plugin\Workflow\Revision\Rule"
+			>
+				<field
+					name="allowedlist"
+					type="WorkflowComponentSections"
+					label="JWORKFLOW_EXTENSION_ALLOWED_LABEL"
+					description="JWORKFLOW_EXTENSION_ALLOWED_DESCRIPTION"
+					multiple="multiple"
+					layout="joomla.form.field.list-fancy-select"
+				/>
+				<field
+					name="forbiddenlist"
+					type="WorkflowComponentSections"
+					label="JWORKFLOW_EXTENSION_FORBIDDEN_LABEL"
+					description="JWORKFLOW_EXTENSION_FORBIDDEN_DESCRIPTION"
+					multiple="multiple"
+					layout="joomla.form.field.list-fancy-select"
+				/>
+				<field
+					name="workflows_included"
+					type="Workflows"
+					label="PLG_WORKFLOW_REVISION_WORKFLOWS_INCLUDED_LABEL"
+					description="PLG_WORKFLOW_REVISION_WORKFLOWS_INCLUDED_DESC"
+					multiple="multiple"
+					layout="joomla.form.field.list-fancy-select"
+					validate="Workflowlists"
+					message="PLG_WORKFLOW_REVISION_WORKFLOWS_CONFLICT"
+				/>
+				<field
+					name="workflows_excluded"
+					type="Workflows"
+					label="PLG_WORKFLOW_REVISION_WORKFLOWS_EXCLUDED_LABEL"
+					description="PLG_WORKFLOW_REVISION_WORKFLOWS_EXCLUDED_DESC"
+					multiple="multiple"
+					layout="joomla.form.field.list-fancy-select"
+					validate="Workflowlists"
+					message="PLG_WORKFLOW_REVISION_WORKFLOWS_CONFLICT"
+				/>
+			</fieldset>
+
+			<fieldset
+				name="revision_categories"
+				label="PLG_WORKFLOW_REVISION_CATEGORIES_LABEL"
+			>
+				<field
+					name="revision_draft_category_id"
+					type="category"
+					label="PLG_WORKFLOW_REVISION_DRAFT_CATEGORY_LABEL"
+					description="PLG_WORKFLOW_REVISION_DRAFT_CATEGORY_DESC"
+					extension="com_content"
+					filter="integer"
+					published="0,1"
+					default=""
+				>
+					<option value="">PLG_WORKFLOW_REVISION_DRAFT_CATEGORY_CHOOSE</option>
+				</field>
+				<field
+					name="revision_review_category_id"
+					type="category"
+					label="PLG_WORKFLOW_REVISION_REVIEW_CATEGORY_LABEL"
+					description="PLG_WORKFLOW_REVISION_REVIEW_CATEGORY_DESC"
+					extension="com_content"
+					filter="integer"
+					published="0,1"
+					default=""
+				>
+					<option value="">PLG_WORKFLOW_REVISION_REVIEW_CATEGORY_CHOOSE</option>
+				</field>
+			</fieldset>
+
+			<fieldset
+				name="revisers"
+				label="PLG_WORKFLOW_REVISION_FIELDSET_REVISERS_LABEL"
+				description="PLG_WORKFLOW_REVISION_FIELDSET_REVISERS_DESC"
+			>
+				<field
+					name="revise_groups"
+					type="usergrouplist"
+					label="PLG_WORKFLOW_REVISION_REVISE_GROUPS_LABEL"
+					description="PLG_WORKFLOW_REVISION_REVISE_GROUPS_DESC"
+					multiple="true"
+					layout="joomla.form.field.list-fancy-select"
+					filter="intarray"
+				/>
+				<field
+					name="revise_others_groups"
+					type="usergrouplist"
+					label="PLG_WORKFLOW_REVISION_REVISE_OTHERS_GROUPS_LABEL"
+					description="PLG_WORKFLOW_REVISION_REVISE_OTHERS_GROUPS_DESC"
+					multiple="true"
+					layout="joomla.form.field.list-fancy-select"
+					filter="intarray"
+				/>
+				<field
+					name="on_conflict"
+					type="list"
+					label="PLG_WORKFLOW_REVISION_ON_CONFLICT_LABEL"
+					description="PLG_WORKFLOW_REVISION_ON_CONFLICT_DESC"
+					default="confirm"
+					filter="word"
+				>
+					<option value="confirm">PLG_WORKFLOW_REVISION_ON_CONFLICT_CONFIRM</option>
+					<option value="warn">PLG_WORKFLOW_REVISION_ON_CONFLICT_WARN</option>
+					<option value="refuse">PLG_WORKFLOW_REVISION_ON_CONFLICT_REFUSE</option>
+				</field>
+			</fieldset>
+
+			<fieldset
+				name="images"
+				label="PLG_WORKFLOW_REVISION_FIELDSET_IMAGES_LABEL"
+				description="PLG_WORKFLOW_REVISION_FIELDSET_IMAGES_DESC"
+			>
+				<field
+					name="copy_restricted_images"
+					type="radio"
+					label="PLG_WORKFLOW_REVISION_COPY_RESTRICTED_IMAGES_LABEL"
+					description="PLG_WORKFLOW_REVISION_COPY_RESTRICTED_IMAGES_DESC"
+					layout="joomla.form.field.radio.switcher"
+					default="1"
+					filter="integer"
+				>
+					<option value="0">JNO</option>
+					<option value="1">JYES</option>
+				</field>
+			</fieldset>
+		</fields>
+	</config>
+
+	<updateservers>
+		<server type="extension" priority="1" name="Workflow - Revision">https://raw.githubusercontent.com/HermanPeeren/plg_workflow_revision/main/updates.xml</server>
+	</updateservers>
+</extension>

@@ -1,0 +1,1 @@
+-- 1.0.0: the first version; the table is created by install.mysql.sql.
