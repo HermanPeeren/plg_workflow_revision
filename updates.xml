@@ -8,6 +8,25 @@
 <updates>
   <update>
     <name>plg_workflow_revision</name>
+    <description>Workflow plugin plg_workflow_revision 1.0.1</description>
+    <element>revision</element>
+    <type>plugin</type>
+    <folder>workflow</folder>
+    <client>site</client>
+    <version>1.0.1</version>
+    <infourl title="plg_workflow_revision">https://github.com/HermanPeeren/plg_workflow_revision/releases/tag/v1.0.1</infourl>
+    <downloads>
+      <downloadurl type="full" format="zip">https://github.com/HermanPeeren/plg_workflow_revision/releases/download/v1.0.1/plg_workflow_revision-1.0.1.zip</downloadurl>
+    </downloads>
+    <sha512>a884594ec2a83763f4a7f367fa977b2dfda09599e6d81d38d0b5bc01d864107ecedebc7af714c62676602e6f8047ce9797e6796965ec0aeea5261a9e342f55cf</sha512>
+    <tags>
+      <tag>stable</tag>
+    </tags>
+    <targetplatform name="joomla" version="6\.[1-9]"/>
+    <php_minimum>8.3</php_minimum>
+  </update>
+  <update>
+    <name>plg_workflow_revision</name>
     <description>Workflow plugin plg_workflow_revision 1.0.0</description>
     <element>revision</element>
     <type>plugin</type>
