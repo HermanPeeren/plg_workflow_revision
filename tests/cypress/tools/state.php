@@ -99,6 +99,21 @@ switch ($what) {
 ";
         break;
 
+    case 'access':
+        // "<article id>,<view level>"
+        [$id, $level] = array_map('intval', explode(',', $arg) + [1 => 1]);
+        $rows("UPDATE {$p}content SET access = ? WHERE id = ?", 'ii', $level, $id);
+        echo json_encode(['id' => $id, 'access' => $level]) . "\n";
+        break;
+
+    case 'editown':
+        // "<category id>,<1 allowed | 0 denied>" for the Author group (3)
+        [$id, $allowed] = array_map('intval', explode(',', $arg) + [1 => 0]);
+        $rules          = json_encode(['core.edit.own' => ['3' => $allowed]]);
+        $rows("UPDATE {$p}assets SET rules = ? WHERE name = ?", 'ss', $rules, 'com_content.category.' . $id);
+        echo json_encode(['category' => $id, 'rules' => $rules]) . "\n";
+        break;
+
     case 'params':
         $current = json_decode((string) ($rows("SELECT params FROM {$p}extensions WHERE type = 'plugin' AND folder = 'workflow' AND element = 'revision'")[0]['params'] ?? '{}'), true);
         $params  = json_encode(array_merge(\is_array($current) ? $current : [], (array) json_decode($arg, true)));

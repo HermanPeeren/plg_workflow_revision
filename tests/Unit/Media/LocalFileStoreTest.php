@@ -108,6 +108,62 @@ final class LocalFileStoreTest extends TestCase
         }
     }
 
+    public function testOnlyMediaFileTypesAreCopied(): void
+    {
+        file_put_contents($this->root . '/site/images/evil.php', '<?php');
+        $store = new LocalFileStore($this->root . '/site', ['jpg', '.PNG']);
+
+        $store->copy('images/a.jpg', 'images/users/author/a.jpg');
+        self::assertFileExists($this->root . '/site/images/users/author/a.jpg');
+
+        $this->expectException(\RuntimeException::class);
+        $store->copy('images/evil.php', 'images/users/author/evil.php');
+    }
+
+    public function testFilesAboveTheSizeAreNotCopied(): void
+    {
+        file_put_contents($this->root . '/site/images/big.jpg', str_repeat('x', 11));
+        $store = new LocalFileStore($this->root . '/site', [], 10);
+
+        $store->copy('images/a.jpg', 'images/users/author/a.jpg');
+        self::assertFileExists($this->root . '/site/images/users/author/a.jpg');
+
+        $this->expectException(\RuntimeException::class);
+        $store->copy('images/big.jpg', 'images/users/author/big.jpg');
+    }
+
+    public function testASymlinkInAMediaFolderIsNotFollowedOutOfIt(): void
+    {
+        file_put_contents($this->root . '/site/configuration.php', '<?php // secret');
+
+        if (!@symlink($this->root . '/site/configuration.php', $this->root . '/site/images/config.jpg')) {
+            self::markTestSkipped('This system cannot make a symlink.');
+        }
+
+        try {
+            $this->store()->copy('images/config.jpg', 'images/users/author/config.jpg');
+            self::fail('copied a file outside the media folder');
+        } catch (\RuntimeException) {
+            self::assertFileDoesNotExist($this->root . '/site/images/users/author/config.jpg');
+        }
+    }
+
+    public function testADanglingSymlinkTargetIsNotWrittenThrough(): void
+    {
+        mkdir($this->root . '/site/images/users/author', 0777, true);
+
+        if (!@symlink($this->root . '/outside.jpg', $this->root . '/site/images/users/author/a.jpg')) {
+            self::markTestSkipped('This system cannot make a symlink.');
+        }
+
+        try {
+            $this->store()->copy('images/a.jpg', 'images/users/author/a.jpg');
+            self::fail('wrote through a dangling symlink');
+        } catch (\RuntimeException) {
+            self::assertFileDoesNotExist($this->root . '/outside.jpg');
+        }
+    }
+
     public function testCopyMakesNoFoldersThroughASymlinkOutOfTheSite(): void
     {
         mkdir($this->root . '/outside');

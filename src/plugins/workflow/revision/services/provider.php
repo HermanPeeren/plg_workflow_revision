@@ -10,6 +10,7 @@
 
 \defined('_JEXEC') or die;
 
+use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Extension\PluginInterface;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Plugin\PluginHelper;
@@ -55,9 +56,17 @@ return new class () implements ServiceProviderInterface {
 						}
 					}
 
+					// Only what com_media lets users upload, up to its upload size.
+					$media      = ComponentHelper::getParams('com_media');
+					$extensions = explode(',', (string) $media->get(
+						'restrict_uploads_extensions',
+						'bmp,gif,jpg,jpeg,png,webp,avif,ico,mp3,mp4,odg,odp,ods,odt,pdf,ppt,txt,xcf,xls,csv'
+					));
+					$maxBytes   = (int) round((float) $media->get('upload_maxsize', 10) * 1024 * 1024);
+
 					return new DraftMedia(
 						new MediaPaths($roots, Uri::root(), Uri::root(true)),
-						new ImageCopier(new LocalFileStore(JPATH_ROOT))
+						new ImageCopier(new LocalFileStore(JPATH_ROOT, $extensions, $maxBytes))
 					);
 				};
 

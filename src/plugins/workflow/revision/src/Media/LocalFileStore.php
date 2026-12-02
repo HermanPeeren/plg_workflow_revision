@@ -26,9 +26,17 @@ final class LocalFileStore implements FileStore
 	private string $root;
 
 	/**
-	 * @param   string  $root  The site root (JPATH_ROOT)
+	 * @var  list<string>  Lower case; empty: any
 	 */
-	public function __construct(string $root)
+	private array $extensions;
+
+	/**
+	 * @param   string        $root        The site root (JPATH_ROOT)
+	 * @param   list<string>  $extensions  The file types that may be copied, as com_media
+	 *                                     allows them to be uploaded; empty: any
+	 * @param   int           $maxBytes    The largest file that may be copied; 0: any size
+	 */
+	public function __construct(string $root, array $extensions = [], private readonly int $maxBytes = 0)
 	{
 		$real = realpath($root);
 
@@ -36,7 +44,11 @@ final class LocalFileStore implements FileStore
 			throw new \InvalidArgumentException('The site root does not exist.');
 		}
 
-		$this->root = rtrim(str_replace('\\', '/', $real), '/');
+		$this->root       = rtrim(str_replace('\\', '/', $real), '/');
+		$this->extensions = array_values(array_filter(array_map(
+			static fn (string $extension): string => strtolower(trim($extension, " .\t")),
+			$extensions
+		)));
 	}
 
 	public function isFile(string $path): bool
@@ -67,7 +79,28 @@ final class LocalFileStore implements FileStore
 			throw new \RuntimeException('Cannot copy ' . $from);
 		}
 
-		if (file_exists($target)) {
+		// The file must really be in the media folder it is named in: a symlink in images/
+		// to, say, configuration.php is not followed.
+		$top     = explode('/', str_replace('\\', '/', $from), 2)[0];
+		$topReal = realpath($this->root . '/' . $top);
+
+		if ($topReal === false || !str_starts_with($source, rtrim(str_replace('\\', '/', $topReal), '/') . '/')) {
+			throw new \RuntimeException('Not in its media folder: ' . $from);
+		}
+
+		// Only what may be uploaded to the media folders, up to the upload size.
+		$extension = strtolower(pathinfo($source, PATHINFO_EXTENSION));
+
+		if ($this->extensions !== [] && !\in_array($extension, $this->extensions, true)) {
+			throw new \RuntimeException('Not a media file type: ' . $from);
+		}
+
+		if ($this->maxBytes > 0 && (int) filesize($source) > $this->maxBytes) {
+			throw new \RuntimeException('Too large to copy: ' . $from);
+		}
+
+		// A dangling symlink is not a file, but copy() would write where it points.
+		if (file_exists($target) || is_link($target)) {
 			throw new \RuntimeException('Will not overwrite ' . $to);
 		}
 

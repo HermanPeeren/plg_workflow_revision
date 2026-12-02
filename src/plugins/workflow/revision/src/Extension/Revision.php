@@ -16,6 +16,7 @@ use Joomla\CMS\Categories\CategoryServiceInterface;
 use Joomla\CMS\Document\HtmlDocument;
 use Joomla\CMS\Event\Model\AfterChangeStateEvent;
 use Joomla\CMS\Event\Model\AfterDeleteEvent;
+use Joomla\CMS\Event\Model\BeforeSaveEvent;
 use Joomla\CMS\Event\Model\PrepareFormEvent;
 use Joomla\CMS\Event\Plugin\AjaxEvent;
 use Joomla\CMS\Event\Workflow\WorkflowTransitionEvent;
@@ -25,6 +26,7 @@ use Joomla\CMS\Plugin\CMSPlugin;
 use Joomla\CMS\Plugin\PluginHelper;
 use Joomla\CMS\Router\Route;
 use Joomla\CMS\Session\Session;
+use Joomla\CMS\Table\Table;
 use Joomla\CMS\Uri\Uri;
 use Joomla\CMS\User\User;
 use Joomla\CMS\Workflow\Workflow;
@@ -86,7 +88,7 @@ final class Revision extends CMSPlugin implements SubscriberInterface
 	/**
 	 * What onWorkflowBeforeTransition found out per item, for onWorkflowAfterTransition.
 	 *
-	 * @var  array<string, array{stage: int, state: int|null}>  "context:id" => the original's stage and state
+	 * @var  array<string, array{stage: int, state: int|null, featured: int|null}>  "context:id" => the original's stage, state and featured
 	 */
 	private array $starting = [];
 
@@ -114,6 +116,7 @@ final class Revision extends CMSPlugin implements SubscriberInterface
 		return [
 			'onAjaxRevision'             => 'onAjaxRevision',
 			'onContentAfterDelete'       => 'onContentAfterDelete',
+			'onContentBeforeSave'        => 'onContentBeforeSave',
 			'onContentChangeState'       => 'onContentChangeState',
 			'onContentPrepareForm'       => 'onContentPrepareForm',
 			'onWorkflowBeforeTransition' => 'onWorkflowBeforeTransition',
@@ -163,12 +166,24 @@ final class Revision extends CMSPlugin implements SubscriberInterface
 		}
 
 		$action = $this->action($transition);
+		$store  = $this->service->store();
 
 		if ($action === '') {
+			// An ordinary transition must not publish a draft copy as an article of its own:
+			// a draft goes back over its original with the "approved" transition.
+			if ($this->publishes($transition)) {
+				foreach ($pks as $pk) {
+					if ($store->forCopy($context, (int) $pk) !== null) {
+						$event->setStopTransition();
+						$this->refuse('PLG_WORKFLOW_REVISION_MESSAGE_PUBLISH_DRAFT', (int) $pk);
+
+						return;
+					}
+				}
+			}
+
 			return;
 		}
-
-		$store = $this->service->store();
 
 		foreach ($pks as $pk) {
 			$pk     = (int) $pk;
@@ -227,8 +242,50 @@ final class Revision extends CMSPlugin implements SubscriberInterface
 				$message = Text::sprintf('PLG_WORKFLOW_REVISION_MESSAGE_FAILED', $pk) . ' ' . htmlspecialchars($e->getMessage(), ENT_QUOTES, 'UTF-8');
 
 				$this->app()->enqueueMessage($message, 'error');
+
+				// A failed approval: the draft must not stay published as an article of its own
+				// (the publishing plugin runs before this one).
+				if ($step === RevisionStep::Approve && $this->service->stateOf($context, $pk) === 1) {
+					$this->service->restoreState($context, $pk, 0);
+				}
 			}
 		}
+	}
+
+	/**
+	 * Once a draft has gone to review, its reviser cannot change it any more: what is
+	 * approved is what was reviewed. A transition back to draft makes it editable again.
+	 */
+	public function onContentBeforeSave(BeforeSaveEvent $event): void
+	{
+		$table = $event->getItem();
+
+		if ($event->getIsNew() || !$table instanceof Table || !method_exists($table, 'getTypeAlias')) {
+			return;
+		}
+
+		$context = (string) $table->getTypeAlias();
+		$pk      = (int) $table->{$table->getKeyName()};
+		$user    = $this->app()->getIdentity();
+
+		if ($pk <= 0 || !$user instanceof User || !$this->isSupported($context)) {
+			return;
+		}
+
+		$record = $this->service->store()->forCopy($context, $pk);
+
+		if ($record === null || $record->createdBy !== (int) $user->id || $user->authorise('core.admin')) {
+			return;
+		}
+
+		$draftCategory = (int) $this->params->get('revision_draft_category_id', 0);
+
+		if ($draftCategory <= 0 || $this->service->categoryOf($context, $pk) === $draftCategory) {
+			return;
+		}
+
+		// AdminModel::save() shows the message of an exception and does not save.
+		throw new \RuntimeException(Text::_('PLG_WORKFLOW_REVISION_MESSAGE_DRAFT_IN_REVIEW'));
 	}
 
 	/**
@@ -404,9 +461,18 @@ final class Revision extends CMSPlugin implements SubscriberInterface
 			return $this->refuse('PLG_WORKFLOW_REVISION_MESSAGE_MAY_NOT_REVISE', $pk);
 		}
 
+		// The reviser gets a full copy: only of an item they may see.
+		if (
+			!$user->authorise('core.admin')
+			&& !$this->service->isViewable($context, $pk, array_values(array_map('intval', $user->getAuthorisedViewLevels())))
+		) {
+			return $this->refuse('PLG_WORKFLOW_REVISION_MESSAGE_MAY_NOT_REVISE', $pk);
+		}
+
 		$this->starting[$context . ':' . $pk] = [
-			'stage' => $this->service->stageOf($context, $pk),
-			'state' => $this->service->stateOf($context, $pk),
+			'stage'    => $this->service->stageOf($context, $pk),
+			'state'    => $this->service->stateOf($context, $pk),
+			'featured' => $this->service->featuredOf($context, $pk),
 		];
 
 		return false;
@@ -419,6 +485,14 @@ final class Revision extends CMSPlugin implements SubscriberInterface
 	 */
 	private function checkApprove(RevisionRecord $record): bool
 	{
+		// Somebody has the original open: their save would overwrite the approved text.
+		$checkedOutBy = $this->service->checkedOutBy($record->context, $record->originalId);
+		$user         = $this->app()->getIdentity();
+
+		if ($checkedOutBy > 0 && (!$user instanceof User || $checkedOutBy !== (int) $user->id)) {
+			return $this->refuse('PLG_WORKFLOW_REVISION_MESSAGE_ORIGINAL_CHECKED_OUT', $record->originalId);
+		}
+
 		$current  = $this->service->modifiedOf($record->context, $record->originalId);
 		$decision = (new ConflictPolicy($this->params->get('on_conflict', ConflictPolicy::CONFIRM)))->decide($record, $current);
 
@@ -456,7 +530,7 @@ final class Revision extends CMSPlugin implements SubscriberInterface
 	private function start(string $context, int $pk, int $draftStageId): void
 	{
 		$key    = $context . ':' . $pk;
-		$before = $this->starting[$key] ?? ['stage' => 0, 'state' => null];
+		$before = $this->starting[$key] ?? ['stage' => 0, 'state' => null, 'featured' => null];
 		$user   = $this->app()->getIdentity();
 
 		unset($this->starting[$key]);
@@ -466,19 +540,26 @@ final class Revision extends CMSPlugin implements SubscriberInterface
 			return;
 		}
 
-		$result = $this->service->start(
-			$context,
-			$pk,
-			$before['stage'],
-			$draftStageId,
-			(int) $this->params->get('revision_draft_category_id', 0),
-			$user,
-			(bool) $this->params->get('copy_restricted_images', 1)
-		);
+		try {
+			$result = $this->service->start(
+				$context,
+				$pk,
+				$before['stage'],
+				$draftStageId,
+				(int) $this->params->get('revision_draft_category_id', 0),
+				$user,
+				(bool) $this->params->get('copy_restricted_images', 1)
+			);
+		} catch (\RuntimeException $e) {
+			// No revision: the original goes back to how it was before the transition.
+			$this->service->restoreStage($context, $pk, $before['stage']);
+			$this->restoreOriginal($context, $pk, $before);
+
+			throw $e;
+		}
 
 		// A "start revision" transition must leave the published original as it was.
-		if ($before['state'] !== null && $this->service->stateOf($context, $pk) !== $before['state']) {
-			$this->service->restoreState($context, $pk, $before['state']);
+		if ($this->restoreOriginal($context, $pk, $before)) {
 			$this->app()->enqueueMessage(Text::_('PLG_WORKFLOW_REVISION_MESSAGE_STATE_RESTORED'), 'warning');
 		}
 
@@ -487,6 +568,45 @@ final class Revision extends CMSPlugin implements SubscriberInterface
 		if ($result['copied'] !== []) {
 			$this->app()->enqueueMessage(Text::plural('PLG_WORKFLOW_REVISION_MESSAGE_N_IMAGES_COPIED', \count($result['copied'])), 'message');
 		}
+	}
+
+	/**
+	 * Put the original's state and featured back as they were before the transition (the
+	 * publishing and featuring plugins may have changed them).
+	 *
+	 * @param   array{stage: int, state: int|null, featured: int|null}  $before
+	 *
+	 * @return  boolean  Whether something had to be put back
+	 */
+	private function restoreOriginal(string $context, int $pk, array $before): bool
+	{
+		$changed = false;
+
+		if ($before['state'] !== null && $this->service->stateOf($context, $pk) !== $before['state']) {
+			$this->service->restoreState($context, $pk, $before['state']);
+			$changed = true;
+		}
+
+		if ($before['featured'] !== null && $this->service->featuredOf($context, $pk) !== $before['featured']) {
+			$this->service->restoreFeatured($context, $pk, $before['featured']);
+			$changed = true;
+		}
+
+		return $changed;
+	}
+
+	/**
+	 * Does this transition publish (Workflow - Publishing's action)?
+	 */
+	private function publishes(mixed $transition): bool
+	{
+		if (!\is_object($transition) || !isset($transition->options)) {
+			return false;
+		}
+
+		$options = $transition->options instanceof Registry ? $transition->options : new Registry($transition->options);
+
+		return (string) $options->get('publishing', '') === '1';
 	}
 
 	private function moveCopy(string $context, int $copyId, int $categoryId): void

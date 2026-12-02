@@ -6,7 +6,7 @@
 	<copyright>Copyright (C) 2026 Yepr, Herman Peeren. All rights reserved.</copyright>
 	<license>GNU General Public License version 3 or later; see LICENSE.txt</license>
 	<authorUrl>https://yepr.nl</authorUrl>
-	<version>1.0.0</version>
+	<version>1.0.1</version>
 	<description>PLG_WORKFLOW_REVISION_XML_DESCRIPTION</description>
 	<namespace path="src">Yepr\Plugin\Workflow\Revision</namespace>
 	<scriptfile>script.php</scriptfile>
@@ -54,6 +54,7 @@
 					label="JWORKFLOW_EXTENSION_ALLOWED_LABEL"
 					description="JWORKFLOW_EXTENSION_ALLOWED_DESCRIPTION"
 					multiple="multiple"
+					filter="cmd"
 					layout="joomla.form.field.list-fancy-select"
 				/>
 				<field
@@ -62,6 +63,7 @@
 					label="JWORKFLOW_EXTENSION_FORBIDDEN_LABEL"
 					description="JWORKFLOW_EXTENSION_FORBIDDEN_DESCRIPTION"
 					multiple="multiple"
+					filter="cmd"
 					layout="joomla.form.field.list-fancy-select"
 				/>
 				<field
@@ -70,6 +72,7 @@
 					label="PLG_WORKFLOW_REVISION_WORKFLOWS_INCLUDED_LABEL"
 					description="PLG_WORKFLOW_REVISION_WORKFLOWS_INCLUDED_DESC"
 					multiple="multiple"
+					filter="intarray"
 					layout="joomla.form.field.list-fancy-select"
 					validate="Workflowlists"
 					message="PLG_WORKFLOW_REVISION_WORKFLOWS_CONFLICT"
@@ -80,6 +83,7 @@
 					label="PLG_WORKFLOW_REVISION_WORKFLOWS_EXCLUDED_LABEL"
 					description="PLG_WORKFLOW_REVISION_WORKFLOWS_EXCLUDED_DESC"
 					multiple="multiple"
+					filter="intarray"
 					layout="joomla.form.field.list-fancy-select"
 					validate="Workflowlists"
 					message="PLG_WORKFLOW_REVISION_WORKFLOWS_CONFLICT"

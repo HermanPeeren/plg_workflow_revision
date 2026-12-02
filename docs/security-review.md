@@ -8,7 +8,7 @@ This review is a **release step**: before a version is tagged, go through the ch
 the end. The rules that can be checked automatically are tested on every run in
 `tests/Unit/SecurityTest.php` (part of `composer test`, so of CI).
 
-Last full review: 1.0.0, 2026-12-02.
+Last full review: 1.0.1, 2026-12-02.
 
 ## What is input here
 
@@ -32,7 +32,8 @@ Last full review: 1.0.0, 2026-12-02.
 | Input | Filtered / validated | Where |
 |---|---|---|
 | Transition action | `filter="word"`, then only `draft`, `review`, `approved` mean something | `forms/action.xml`, `RevisionStep::resolve()` |
-| Included / excluded workflows | Normalised to positive integers; a workflow in both lists refused | `WorkflowFilter`, `WorkflowlistsRule` |
+| Included / excluded workflows | `intarray` filter; normalised to positive integers; a workflow in both lists refused | `WorkflowFilter`, `WorkflowlistsRule` |
+| Allowed / forbidden extensions | `cmd` filter | `revision.xml` |
 | Groups, categories | `intarray` / `integer` filters; normalised again in the policies | `revision.xml`, `RevisePolicy` |
 | Conflict mode | Unknown values become *confirm* | `ConflictPolicy` |
 | `task=start`: method, token | POST only, `Session::checkToken('post')`, logged in | `Revision::startAndGetTarget()` |
@@ -83,9 +84,12 @@ values concatenated into queries.
 
 Files are only copied (never moved, deleted or overwritten), only for a user Restricted FS
 jails, only from below the site root into that user's own folder, and only files the item
-already refers to. `LocalFileStore` refuses absolute paths, `..`, and symlinked folders
+already refers to, and only of the file types and sizes com_media allows for uploads
+(its *Legal Extensions* and *Maximum Size*). `LocalFileStore` refuses absolute paths,
+`..`, a source whose real path is not below the media folder it is named in (a symlink
+out of it), a target that exists or is a link (also a dangling one), and symlinked folders
 that lead outside the site; it checks where the existing part of a target folder really is
-before it creates the rest. See `LocalFileStoreTest`.
+before it creates the rest. See `LocalFileStoreTest` (the symlink cases run on CI).
 
 ### Unrestricted file uploads
 
@@ -108,18 +112,37 @@ No `eval`, `exec`, `unserialize` etc. (checked by `SecurityTest`).
 
 - Changing the plugin or a transition needs the rights to manage plugins / workflows.
 - Starting a revision needs the transition permission and RevisePolicy (author, or groups);
-  Joomla checks the transition again when it runs it.
+  Joomla checks the transition again when it runs it. A reviser of others' items must
+  also be allowed to see the item: its access level and its category's (Super Users
+  excepted).
 - Editing the draft needs the normal edit rights in the Revision Draft category; the
-  draft gets its own asset, so the original's permissions are not copied to it.
+  draft gets its own asset, so the original's permissions are not copied to it. Once in
+  review, the reviser cannot save it (`onContentBeforeSave`), whatever the category's
+  rights; Super Users can.
+- A transition that publishes is refused for a draft: only the approving transition ends
+  a revision, so a draft never becomes a published article of its own.
 - Approving needs the permission of the *approved* transition. The copy-back saves through
   the admin model in that request; it does not check `core.edit` on the original again:
-  the permission to approve is the permission to change the original.
+  the permission to approve is the permission to change the original. Approval is
+  refused while the original is checked out by another user. The approver may be the
+  reviser: see the known limits.
 - My articles only lists the logged-in user's own articles and drafts.
 
 ## Known limits
 
 - Copied images are not removed when a revision is discarded.
 - See also [development.md](development.md#known-limits).
+
+## Reviews
+
+- 1.0.1 (2026-12-02): an independent code review and a walk through the manual's Security
+  section. No high or medium findings. Fixed: the view access check for revising others'
+  items; the reviser changing a draft in review; a publishing transition on a draft;
+  approval of a checked-out original; restoring stage, state and featured after a failed
+  start, and the field values after a failed approval; the featured flag on start;
+  file types, sizes, symlinks and existing targets when copying images; filters on the
+  settings fields. Documented: self-approval, copied images after approval, the existence
+  of media files.
 
 ## Release checklist
 

@@ -197,13 +197,12 @@ final class RevisionService
 		$originalRow = $this->rowOf($original);
 		$copyRow     = $this->rowOf($copy);
 
-		// 1. The draft's versions become versions of the original (older than the new one).
-		$this->moveHistory($context, $record->copyId, $record->originalId, $policy->historyOverrides($originalRow));
-
-		// 2. Custom fields: the draft's values replace the original's.
+		// 1. Custom fields: the draft's values replace the original's, before the save, so
+		//    the new version has them. Kept, to put back when the save fails.
+		$originalValues = $this->fieldValuesOf($context, $record->originalId);
 		$this->replaceFieldValues($context, $record->copyId, $record->originalId);
 
-		// 3. The content, through the component's model: tags, a new version, Smart Search,
+		// 2. The content, through the component's model: tags, a new version, Smart Search,
 		//    the cache and the save events, as for any edit.
 		$data                 = $policy->copyBack($originalRow, $copyRow);
 		$data['tags']         = $this->tagIds($context, $record->copyId);
@@ -212,8 +211,17 @@ final class RevisionService
 		$model = $this->createModel($context);
 
 		if (!$model->save($data)) {
+			$this->deleteFieldValues($context, $record->originalId);
+
+			foreach ($originalValues as $row) {
+				$this->db->insertObject('#__fields_values', $row);
+			}
+
 			throw new \RuntimeException('The original could not be saved.');
 		}
+
+		// 3. Only now: the draft's versions become versions of the original.
+		$this->moveHistory($context, $record->copyId, $record->originalId, $policy->historyOverrides($originalRow));
 
 		// 4. The draft is done.
 		$this->deleteCopy($context, $record->copyId);
@@ -290,6 +298,118 @@ final class RevisionService
 	}
 
 	/**
+	 * An item's "featured", or null when the item type has none.
+	 */
+	public function featuredOf(string $context, int $id): ?int
+	{
+		try {
+			$table = $this->loadTable($context, $id);
+		} catch (\RuntimeException) {
+			return null;
+		}
+
+		return $table->hasField('featured') ? (int) $table->featured : null;
+	}
+
+	/**
+	 * Put an item's "featured" back, through the component's model (com_content also keeps
+	 * the featured table), with a before-event nobody listens to, as core's Featuring plugin
+	 * does: only used to undo a change of the original that a "start revision" transition
+	 * should not make.
+	 */
+	public function restoreFeatured(string $context, int $id, int $featured): void
+	{
+		$model = $this->createModel($context, ['event_before_change_featured' => 'onWorkflowRevisionRestoreFeatured']);
+
+		if (method_exists($model, 'featured')) {
+			$model->featured([$id], $featured);
+		}
+	}
+
+	/**
+	 * May this user see the item on the site: its access level is one of theirs and its
+	 * category is published? (A reviser gets a full copy of the item.)
+	 *
+	 * @param   list<int>  $viewLevels  The user's view levels
+	 */
+	public function isViewable(string $context, int $id, array $viewLevels): bool
+	{
+		try {
+			$table = $this->loadTable($context, $id);
+		} catch (\RuntimeException) {
+			return false;
+		}
+
+		$access = $table->getColumnAlias('access');
+
+		if ($table->hasField($access) && !\in_array((int) $table->{$access}, $viewLevels, true)) {
+			return false;
+		}
+
+		$catColumn = $table->getColumnAlias('catid');
+
+		if (!$table->hasField($catColumn)) {
+			return true;
+		}
+
+		$catId = (int) $table->{$catColumn};
+		$db    = $this->db;
+		$query = $db->createQuery()
+			->select($db->quoteName(['published', 'access']))
+			->from($db->quoteName('#__categories'))
+			->where($db->quoteName('id') . ' = :id')
+			->bind(':id', $catId, ParameterType::INTEGER);
+
+		$category = $db->setQuery($query)->loadAssoc();
+
+		return \is_array($category)
+			&& (int) ($category['published'] ?? 0) === 1
+			&& \in_array((int) ($category['access'] ?? 0), $viewLevels, true);
+	}
+
+	/**
+	 * Who has the item open in an edit form, or 0.
+	 */
+	public function checkedOutBy(string $context, int $id): int
+	{
+		try {
+			$table = $this->loadTable($context, $id);
+		} catch (\RuntimeException) {
+			return 0;
+		}
+
+		$column = $table->getColumnAlias('checked_out');
+
+		return $table->hasField($column) ? (int) $table->{$column} : 0;
+	}
+
+	/**
+	 * Put an item back in a stage, after a revision that could not start.
+	 */
+	public function restoreStage(string $context, int $id, int $stageId): void
+	{
+		if ($stageId > 0) {
+			$this->setStage($context, $id, $stageId);
+		}
+	}
+
+	/**
+	 * The category an item is in, or 0.
+	 */
+	public function categoryOf(string $context, int $id): int
+	{
+		try {
+			$table = $this->loadTable($context, $id);
+		} catch (\RuntimeException) {
+			return 0;
+		}
+
+		$column = $table->getColumnAlias('catid');
+
+		return $table->hasField($column) ? (int) $table->{$column} : 0;
+	}
+
+	/**
 	 * The author (created_by) of an item, or 0.
 	 */
 	public function authorOf(string $context, int $id): int
@@ -348,7 +468,10 @@ final class RevisionService
 	 *
 	 * @throws  \RuntimeException
 	 */
-	private function createModel(string $context): AdminModel
+	/**
+	 * @param   array<string, mixed>  $config  More model configuration
+	 */
+	private function createModel(string $context, array $config = []): AdminModel
 	{
 		[$option, $name] = array_pad(explode('.', $context, 2), 2, '');
 
@@ -358,7 +481,7 @@ final class RevisionService
 			throw new \RuntimeException('No model for ' . $context);
 		}
 
-		$model = $component->getMVCFactory()->createModel(ucfirst($name), 'Administrator', ['ignore_request' => true]);
+		$model = $component->getMVCFactory()->createModel(ucfirst($name), 'Administrator', ['ignore_request' => true] + $config);
 
 		if (!$model instanceof AdminModel) {
 			throw new \RuntimeException('No model for ' . $context);
@@ -567,6 +690,37 @@ final class RevisionService
 			->bind(':itemId', $itemId);
 
 		$db->setQuery($query)->execute();
+	}
+
+	/**
+	 * An item's custom field values, as rows of #__fields_values.
+	 *
+	 * @return  list<object{field_id: int, item_id: string, value: mixed}>
+	 */
+	private function fieldValuesOf(string $context, int $id): array
+	{
+		$fields = $this->fieldIds($context);
+
+		if ($fields === []) {
+			return [];
+		}
+
+		$db    = $this->db;
+		$key   = (string) $id;
+		$query = $db->createQuery()
+			->select($db->quoteName(['field_id', 'value']))
+			->from($db->quoteName('#__fields_values'))
+			->whereIn($db->quoteName('field_id'), $fields)
+			->where($db->quoteName('item_id') . ' = :itemId')
+			->bind(':itemId', $key);
+
+		$rows = [];
+
+		foreach ($db->setQuery($query)->loadObjectList() as $value) {
+			$rows[] = (object) ['field_id' => (int) $value->field_id, 'item_id' => $key, 'value' => $value->value];
+		}
+
+		return $rows;
 	}
 
 	private function replaceFieldValues(string $context, int $fromId, int $toId): void

@@ -171,5 +171,14 @@ site, so it is run by hand.
   of a draft is not seen by the plugin (it stays a draft; its record still points to it).
 - **The Revise button needs the override** (or another way to dispatch
   `onWorkflowRevisionButton`); see [selecting-articles.md](selecting-articles.md).
+- **Self-approval.** A user who may run both the start and the approving transition can
+  approve their own revision. Give the approving transition to other groups than the
+  revisers if a second pair of eyes is required.
+- **Copied images after approval.** For a jailed reviser, the approved original refers to
+  the copies in the reviser's own folder, so the reviser can later replace those files
+  with the media manager. Move them to a shared folder after approval when that matters.
+- **Which media files exist.** Whether an image the draft refers to was copied tells a
+  jailed reviser that the file exists. This only concerns files in the site's media
+  folders, of the types com_media allows.
 - Only `com_content` has the frontend start (button, My articles); the transitions
   themselves work for any component with workflows and categories.

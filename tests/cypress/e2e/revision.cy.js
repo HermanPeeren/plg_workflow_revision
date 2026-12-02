@@ -196,6 +196,31 @@ describe('Workflow - Revision', () => {
       });
     });
 
+    it('the author cannot change the draft once it is in review, even with "edit own" there', () => {
+      cy.siteState('editown', `${site.categories.Review},1`);
+      cy.siteState('checkin', copyId);
+      cy.loginToSite('author');
+      cy.visit(`/index.php?option=com_content&task=article.edit&a_id=${copyId}`);
+      cy.get('#jform_title').clear().type('Changed after review [test]');
+      cy.window().then((win) => {
+        win.Joomla.submitbutton('article.save');
+      });
+      cy.get('#system-message-container', { timeout: 20000 }).should('contain.text', 'gone to review');
+      cy.siteState('article', copyId).its('title').should('eq', 'Revised article [test]');
+      cy.siteState('checkin', copyId);
+      cy.siteState('editown', `${site.categories.Review},0`);
+    });
+
+    it('an ordinary publishing transition cannot publish the draft as an article of its own', () => {
+      cy.loginToAdmin();
+      cy.runTransitionFromList(copyId, site.transitions['Force publish [test]']);
+      cy.get('#system-message-container').should('contain.text', 'is a revision draft');
+      cy.siteState('article', copyId).then((copy) => {
+        expect(Number(copy.state)).to.eq(0);
+        expect(Number(copy.stage_id)).to.eq(site.stages['Revision Review']);
+      });
+    });
+
     it('the publisher approves: the draft is copied back and deleted, its history moved', () => {
       cy.siteState('article', site.articles.main).its('versions').then((before) => {
         cy.siteState('article', copyId).its('versions').then((draftVersions) => {
@@ -313,6 +338,23 @@ describe('Workflow - Revision', () => {
         cy.siteState('article', copy).its('state').then((state) => expect(Number(state)).to.eq(-2));
         cy.siteState('article', site.articles.author2).its('state').then((state) => expect(Number(state)).to.eq(1));
       });
+    });
+  });
+
+  describe('revising the articles of others', () => {
+    it('is refused for an article the reviser may not see', () => {
+      cy.siteState('params', JSON.stringify({ revise_others_groups: ['3'] }));
+      cy.siteState('access', `${site.articles.author2},6`);
+
+      cy.loginToSite('author');
+      cy.visit(articleUrl(site.articles.main));
+      cy.get('.plg-workflow-revision-start input[name="id"]').invoke('val', String(site.articles.author2));
+      cy.get('.plg-workflow-revision-start button').click();
+      cy.get('#system-message-container').should('contain.text', 'You may not start a revision');
+      cy.siteState('revision', site.articles.author2).should('eq', null);
+
+      cy.siteState('access', `${site.articles.author2},1`);
+      cy.siteState('params', JSON.stringify({ revise_others_groups: [] }));
     });
   });
 

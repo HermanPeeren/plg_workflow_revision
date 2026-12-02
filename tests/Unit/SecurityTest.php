@@ -83,6 +83,22 @@ final class SecurityTest extends TestCase
     }
 
     /**
+     * Every field of the plugin's settings is filtered: a value posted outside the
+     * form's choices must not reach the plugin as it was sent.
+     */
+    public function testEverySettingsFieldIsFiltered(): void
+    {
+        foreach (Package::manifest()->xpath('//config//field') ?: [] as $field) {
+            if (\in_array((string) $field['type'], ['note', 'spacer', 'subform'], true)) {
+                continue;
+            }
+
+            self::assertNotSame('', (string) $field['filter'], $field['name'] . ' in the manifest has no filter');
+            self::assertNotSame('raw', (string) $field['filter'], $field['name'] . ' in the manifest is not filtered');
+        }
+    }
+
+    /**
      * Every field of the transition actions is filtered: they are stored in the
      * transition's options and read back by the plugin.
      */

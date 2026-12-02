@@ -183,6 +183,8 @@ $transitions = [
     'Approve revision [test]' => [$workflowId, $S['Revision Review'], $S['Published'], $revision('approved'), $publishers],
     'Discard revision [test]' => [$workflowId, -1, $S['Draft'], ['publishing' => '-2'], $publishers],
     'Start revision [basic]'  => [1, $basicStage, $basicStage, $revision('draft'), $publishers],
+    // An ordinary publishing transition from Review: it may not publish a revision draft.
+    'Force publish [test]'    => [$workflowId, $S['Revision Review'], $S['Published'], ['publishing' => '1'], $publishers],
 ];
 
 $transitionIds = [];

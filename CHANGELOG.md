@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.0.1 (2026-12-02)
+
+Fixes from a security review.
+
+- Starting a revision of someone else's article needs the right to see it (its access
+  level and its category's), besides May Revise Items of Others.
+- A draft in review can no longer be changed by its reviser, even where the category lets
+  authors edit their own articles; a transition back to draft makes it editable again.
+- An ordinary publishing transition cannot publish a draft as an article of its own: only
+  the approving transition ends a revision.
+- Approval is refused while the original is open in an edit form.
+- A failed start puts the original back in its stage, state and featured; a failed
+  approval leaves the original's custom field values as they were and does not move the
+  draft's history; the draft is unpublished again.
+- Starting a revision no longer changes whether the original is featured.
+- Copying images for a jailed reviser: only file types and sizes com_media allows; a
+  symlink in a media folder is not followed out of it; an existing file or link at the
+  target is never written through.
+- The plugin's settings fields all have filters.
+
 ## 1.0.0 (2026-12-02)
 
 First version as its own repository: a rewrite of the revision plugin of

@@ -57,6 +57,7 @@ instance "Discard revision"). The original stays as it is.
 - By default only the **author** (`created_by`) of the article.
 - **May Revise Their Own Items** limits that to authors in some user groups.
 - **May Revise Items of Others**: user groups that may revise any article (editors).
+  They must also be allowed to see it: its access level and its category's.
 - In all cases the user must also be allowed to execute the transition
   (`core.execute.transition`), as for any transition; Super Users always may.
 
@@ -78,7 +79,8 @@ When the [Restricted FS](https://github.com/dgrammatiko/restrictedfs) plugin jai
 reviser in their own media folder, they cannot pick the article's existing images in the
 media field or the editor. With **Copy Media for Restricted Users** on, the images the draft
 refers to outside the reviser's folder are copied into
-`<their folder>/revision-<article id>/` and the draft refers to the copies. On approval the
+`<their folder>/revision-<article id>/` and the draft refers to the copies. Only files of
+the types and sizes the Media component allows for uploads are copied. On approval the
 paths are kept as they are in the draft. See [docs/images.md](docs/images.md) for how
 Restricted FS works and the options for the final image folder.
 
