@@ -70,7 +70,7 @@ jobs:
           mkdir -p joomla
           tar -xzf joomla.tar.gz -C joomla
         env:
-          JOOMLA_VERSION: 6.2.1
+          JOOMLA_VERSION: 6.2.2
 
       - name: Unit tests
         run: composer test

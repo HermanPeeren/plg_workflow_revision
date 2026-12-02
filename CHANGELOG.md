@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.0.0 (not released yet)
+## 1.0.0 (2026-12-02)
 
 First version as its own repository: a rewrite of the revision plugin of
 `workflow-plugins`.

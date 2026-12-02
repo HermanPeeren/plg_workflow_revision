@@ -8,7 +8,7 @@ This review is a **release step**: before a version is tagged, go through the ch
 the end. The rules that can be checked automatically are tested on every run in
 `tests/Unit/SecurityTest.php` (part of `composer test`, so of CI).
 
-Last full review: none yet (1.0.0 not released).
+Last full review: 1.0.0, 2026-12-02.
 
 ## What is input here
 
@@ -70,7 +70,8 @@ The layouts output language strings, integers and escaped values
 (`htmlspecialchars` via `$e()` for titles and URLs). Messages are language strings with
 `Text::sprintf()` of integers or escaped titles. `SecurityTest::testMessagesAreLanguageStrings`
 checks that no message is a raw variable. Rewritten attribute values in the draft's HTML
-are escaped with `htmlspecialchars()`.
+are escaped with `htmlspecialchars()`. Workflow titles in the form rule's message are
+escaped too: core's workflow form has no filter on the title.
 
 ### SQL injection
 
@@ -83,7 +84,8 @@ values concatenated into queries.
 Files are only copied (never moved, deleted or overwritten), only for a user Restricted FS
 jails, only from below the site root into that user's own folder, and only files the item
 already refers to. `LocalFileStore` refuses absolute paths, `..`, and symlinked folders
-that lead outside the site. See `LocalFileStoreTest`.
+that lead outside the site; it checks where the existing part of a target folder really is
+before it creates the rest. See `LocalFileStoreTest`.
 
 ### Unrestricted file uploads
 

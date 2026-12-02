@@ -89,7 +89,8 @@ final class WorkflowlistsRule extends FormRule implements DatabaseAwareInterface
 			$titles = [];
 
 			foreach ($db->setQuery($query)->loadObjectList() as $row) {
-				$titles[] = Text::_((string) $row->title) . ' (' . (int) $row->id . ')';
+				// Joomla shows messages as HTML; a workflow title has no filter of its own.
+				$titles[] = htmlspecialchars(Text::_((string) $row->title), ENT_QUOTES, 'UTF-8') . ' (' . (int) $row->id . ')';
 			}
 
 			return $titles !== [] ? $titles : array_map('strval', $ids);

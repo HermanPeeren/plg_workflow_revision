@@ -10,7 +10,7 @@
 declare(strict_types=1);
 
 // The Joomla version, which the install script checks.
-\define('JVERSION', '6.2.1');
+\define('JVERSION', '6.2.2');
 
 // Where core's WorkflowPluginTrait looks for a plugin's forms/action.xml.
 \define('JPATH_PLUGINS', __DIR__ . '/../joomla/plugins');

@@ -73,6 +73,19 @@ final class LocalFileStore implements FileStore
 
 		$folder = \dirname($target);
 
+		// Before creating folders: the part that exists may be a symlink out of the site.
+		$existing = $folder;
+
+		while (!is_dir($existing) && \dirname($existing) !== $existing) {
+			$existing = \dirname($existing);
+		}
+
+		$realExisting = realpath($existing);
+
+		if ($realExisting === false || !$this->isBelowRoot(str_replace('\\', '/', $realExisting) . '/')) {
+			throw new \RuntimeException('Not below the site root: ' . $to);
+		}
+
 		if (!is_dir($folder) && !mkdir($folder, 0755, true) && !is_dir($folder)) {
 			throw new \RuntimeException('Cannot create the folder for ' . $to);
 		}

@@ -107,4 +107,20 @@ final class LocalFileStoreTest extends TestCase
             }
         }
     }
+
+    public function testCopyMakesNoFoldersThroughASymlinkOutOfTheSite(): void
+    {
+        mkdir($this->root . '/outside');
+
+        if (!@symlink($this->root . '/outside', $this->root . '/site/images/users')) {
+            self::markTestSkipped('This system cannot make a symlink.');
+        }
+
+        try {
+            $this->store()->copy('images/a.jpg', 'images/users/author/revision-1/a.jpg');
+            self::fail('copied through the symlink');
+        } catch (\RuntimeException) {
+            self::assertDirectoryDoesNotExist($this->root . '/outside/author');
+        }
+    }
 }
