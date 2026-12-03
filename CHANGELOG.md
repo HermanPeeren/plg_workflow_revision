@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.1.0 (unreleased)
+## 1.1.0 (2026-12-03)
 
 - **Lock During Revision** (on by default, also for revisions already running when you
   update): an item in revision can only change through its revision. Saving it, other
