@@ -439,11 +439,23 @@ describe('Workflow - Revision', () => {
       cy.get('.page-header').should('contain.text', 'Revised article [test]');
       cy.get('.plg-workflow-revision').should('not.exist');
       cy.visit(myArticlesUrl);
-      cy.get(`.plg-workflow-revision-articles tr[data-id="${site.articles.main}"]`).should('contain.text', 'A translation: not revised');
+      cy.get(`.plg-workflow-revision-articles tr[data-id="${site.articles.main}"]`).should('contain.text', 'Not in the language that is revised');
 
       startInAdmin();
       cy.get('#system-message-container').should('contain.text', `Item ${site.articles.main} is not in en-GB`);
       cy.siteState('revision', site.articles.main).should('eq', null);
+      cy.siteState('checkin', site.articles.main);
+
+      // Setting the language to en-GB in the same save does not let the transition through.
+      cy.loginToAdmin();
+      cy.visit(`/administrator/index.php?option=com_content&task=article.edit&id=${site.articles.main}`);
+      // Without multilingual mode the field is a hidden input.
+      cy.get('#jform_language').invoke('val', 'en-GB');
+      cy.chooseOption('#jform_transition', site.transitions['Start revision [test]']);
+      cy.submitTask('article.save');
+      cy.get('#system-message-container').should('contain.text', `Item ${site.articles.main} is not in en-GB`);
+      cy.siteState('revision', site.articles.main).should('eq', null);
+      cy.siteState('article', site.articles.main).its('language').should('eq', 'en-GB');
       cy.siteState('checkin', site.articles.main);
 
       // The source language itself, and an item for all languages, may be revised.

@@ -39,7 +39,7 @@ Last full review: 1.1.0, 2026-12-03.
 | Revise Only in Language | `filter="cmd"`; empty, `translations` or a language code, compared as a string; Translator Feedback's source language read only when that component is enabled; escaped in the message | `revision.xml`, `LanguagePolicy`, `Revision::languagePolicy()` |
 | Lock During Revision | `filter="integer"`; read as a boolean, default on | `revision.xml`, `Revision::locks()` |
 | `task=start`: method, token | POST only, `Session::checkToken('post')`, logged in | `Revision::startAndGetTarget()` |
-| `task=start`: article ID | Integer; the article must exist, be in a supported, included workflow, in a stage with a *draft* transition the user may execute, and the user must pass RevisePolicy; then Joomla's `Workflow::executeTransition()` checks the transition again | `StartOptions::forItem()`, `RevisePolicy` |
+| `task=start`: article ID | Integer; the article must exist, be in a supported, included workflow, in a stage with a *draft* transition the user may execute, and the user must pass RevisePolicy and LanguagePolicy; then Joomla's `Workflow::executeTransition()` checks the transition again | `StartOptions::forItem()`, `RevisePolicy`, `LanguagePolicy` |
 | `task=start`: return URL | Base64, decoded and only used when `Uri::isInternal()` | `Revision::returnUrl()` |
 | Paths in the item's content | Only relative paths under the local filesystem's folders, or URLs of the site itself; `..`, backslashes, NUL, other hosts and schemes ignored; on disk again checked with `realpath()` to stay below the site root; nothing is overwritten | `MediaPaths`, `LocalFileStore` |
 
@@ -131,7 +131,9 @@ No `eval`, `exec`, `unserialize` etc. (checked by `SecurityTest`).
 - My articles only lists the logged-in user's own articles and drafts.
 - Revise Only in Language is checked when the revision transition runs (backend,
   frontend, API), for every user, and also decides the Revise button. It is a rule for the
-  editorial work, not access control: whoever may edit a translation still can.
+  editorial work, not access control: whoever may edit a translation still can. It uses
+  the language stored before a save, so changing the language in the same save as the
+  revision transition does not get round it.
 - **The lock** (Lock During Revision, on by default): an original in revision can only
   change through its revision, for every user and also without one (CLI). Refused: saving
   it (backend, frontend, API, restoring a version: `onContentBeforeSave`), any transition
@@ -170,6 +172,13 @@ No `eval`, `exec`, `unserialize` etc. (checked by `SecurityTest`).
   the lock is on. Documented: the Batch actions are not locked; the
   stored conflict mode still applies with the lock on; the lock applies at once to
   running revisions after the update.
+
+- 1.2.0 (2026-12-03): Revise Only in Language. An independent code review against
+  Joomla 6.2.2 (every way a transition runs, ComponentHelper, the content language field)
+  and a walk through the manual's Security section. No high or medium findings. Fixed: the
+  language is taken from before the save, so changing it with the transition does not
+  pass; clearer messages; a CLI guard on the Cypress state tool. Documented: the
+  transition is still offered in the administrator; a deleted content language.
 
 ## Release checklist
 

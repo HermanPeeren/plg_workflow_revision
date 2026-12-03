@@ -87,8 +87,10 @@ instance "Discard revision"). The original stays as it is.
 - **Revise Only in Language** (default: all languages): only articles in this language
   are revised, for a site where the other languages are translations of it, as on a
   documentation site written in English and translated from there. There is no Revise
-  button on the other articles, My articles calls them a translation, and the revision
-  transition is refused for them, also for Super Users. Choose *Source language of
+  button on the other articles, My articles says they are not revised, and the revision
+  transition is refused for them, also for Super Users (in the administrator it is still
+  offered, and refused when the article is saved; changing the language in the same
+  save does not help). Choose *Source language of
   Translator Feedback* to follow the source language set in the options of the
   Translator Feedback component (`com_translations`); without that component, enabled,
   this means all languages. Articles for *All* languages may always be revised, and a

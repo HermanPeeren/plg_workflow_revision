@@ -109,6 +109,14 @@ final class Revision extends CMSPlugin implements SubscriberInterface
 	private bool $ownChange = false;
 
 	/**
+	 * The language of an item as stored before it is saved, for a revision transition run
+	 * with the save: changing the language in the same form does not let it through.
+	 *
+	 * @var  array<string, string>  "context:id" => language code
+	 */
+	private array $languageBefore = [];
+
+	/**
 	 * @param   array<string, mixed>  $config   The plugin's configuration
 	 * @param   RevisionService       $service  The database and file work
 	 */
@@ -298,6 +306,10 @@ final class Revision extends CMSPlugin implements SubscriberInterface
 
 		if ($pk <= 0 || !$this->isSupported($context)) {
 			return;
+		}
+
+		if (!$this->ownChange && $this->languagePolicy()->language() !== null) {
+			$this->languageBefore[$context . ':' . $pk] = $this->service->languageOf($context, $pk);
 		}
 
 		// An original in revision only changes through its revision, whoever saves it.
@@ -550,7 +562,7 @@ final class Revision extends CMSPlugin implements SubscriberInterface
 		// Only the language the others are translated from; for Super Users too.
 		$languages = $this->languagePolicy();
 
-		if (!$languages->allows($this->service->languageOf($context, $pk))) {
+		if (!$languages->allows($this->languageBefore[$context . ':' . $pk] ?? $this->service->languageOf($context, $pk))) {
 			$language = htmlspecialchars((string) $languages->language(), ENT_QUOTES, 'UTF-8');
 
 			$this->app()->enqueueMessage(Text::sprintf('PLG_WORKFLOW_REVISION_MESSAGE_OTHER_LANGUAGE', $pk, $language), 'warning');

@@ -10,9 +10,15 @@
  *   php tests/cypress/tools/state.php touch <id>       change an article as an editor would (for conflicts)
  *   php tests/cypress/tools/state.php checkin <id>     check an article in (a user left its edit form open)
  *   php tests/cypress/tools/state.php params <json>    merge JSON into the plugin's params
+ *   php tests/cypress/tools/state.php language <id>,<code>   set an article's language
+ *   php tests/cypress/tools/state.php translations <code>    a stand-in Translator Feedback with this source language ('' removes it)
  */
 
 declare(strict_types=1);
+
+if (PHP_SAPI !== 'cli') {
+    exit(1);
+}
 
 $site   = __DIR__ . '/../../../joomla';
 $config = $site . '/configuration.php';
@@ -53,7 +59,7 @@ switch ($what) {
         $id      = (int) $arg;
         $article = $rows(
             "SELECT c.id, c.title, c.alias, c.catid, c.state, c.featured, c.created_by, c.modified, c.introtext, c.fulltext,
-                    c.images, c.asset_id, a.stage_id
+                    c.images, c.language, c.asset_id, a.stage_id
                FROM {$p}content c
                LEFT JOIN {$p}workflow_associations a ON a.item_id = c.id AND a.extension = 'com_content.article'
               WHERE c.id = ?",
@@ -95,8 +101,7 @@ switch ($what) {
     case 'checkin':
         $id = (int) $arg;
         $rows("UPDATE {$p}content SET checked_out = NULL, checked_out_time = NULL WHERE id = ?", 'i', $id);
-        echo json_encode(['checkedin' => $id]) . "
-";
+        echo json_encode(['checkedin' => $id]) . "\n";
         break;
 
     case 'access':
@@ -119,8 +124,7 @@ switch ($what) {
         [$id, $language] = explode(',', $arg) + [1 => '*'];
         $id              = (int) $id;
         $rows("UPDATE {$p}content SET language = ? WHERE id = ?", 'si', $language, $id);
-        echo json_encode(['id' => $id, 'language' => $language]) . "
-";
+        echo json_encode(['id' => $id, 'language' => $language]) . "\n";
         break;
 
     case 'translations':
@@ -146,8 +150,7 @@ switch ($what) {
             );
         }
 
-        echo json_encode(['translations' => $arg]) . "
-";
+        echo json_encode(['translations' => $arg]) . "\n";
         break;
 
     case 'params':

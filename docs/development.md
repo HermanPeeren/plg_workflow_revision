@@ -158,6 +158,10 @@ site, so it is run by hand.
 
 ## Known limits
 
+- **Revise Only in Language.** The revision transition is still offered in the
+  administrator for an article in another language; it is refused when it runs, and the
+  other changes of that save are kept. When the chosen content language is deleted, the
+  setting still applies, but the plugin form shows All languages and saving it clears it.
 - **Fields per category.** Custom fields assigned to some categories only are copied to
   the draft, but not shown in its edit form when the Revision Draft category is not one of
   them; they are copied back unchanged.

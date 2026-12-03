@@ -427,6 +427,8 @@ final class RevisionService
 
 	/**
 	 * The item's language code; '*' (all languages) when it has none.
+	 *
+	 * An item that cannot be loaded also gives '*': no transition can run on it anyway.
 	 */
 	public function languageOf(string $context, int $id): string
 	{
