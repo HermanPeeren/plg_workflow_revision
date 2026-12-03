@@ -16,6 +16,7 @@ use Joomla\CMS\Categories\CategoryServiceInterface;
 use Joomla\CMS\Document\HtmlDocument;
 use Joomla\CMS\Event\Model\AfterChangeStateEvent;
 use Joomla\CMS\Event\Model\AfterDeleteEvent;
+use Joomla\CMS\Event\Model\BeforeChangeStateEvent;
 use Joomla\CMS\Event\Model\BeforeSaveEvent;
 use Joomla\CMS\Event\Model\PrepareFormEvent;
 use Joomla\CMS\Event\Plugin\AjaxEvent;
@@ -100,6 +101,12 @@ final class Revision extends CMSPlugin implements SubscriberInterface
 	private array $approveWithWarning = [];
 
 	/**
+	 * While the plugin itself changes an original in revision (approving, or putting back
+	 * what a "start revision" transition changed): its lock does not apply.
+	 */
+	private bool $ownChange = false;
+
+	/**
 	 * @param   array<string, mixed>  $config   The plugin's configuration
 	 * @param   RevisionService       $service  The database and file work
 	 */
@@ -114,16 +121,18 @@ final class Revision extends CMSPlugin implements SubscriberInterface
 	public static function getSubscribedEvents(): array
 	{
 		return [
-			'onAjaxRevision'             => 'onAjaxRevision',
-			'onContentAfterDelete'       => 'onContentAfterDelete',
-			'onContentBeforeSave'        => 'onContentBeforeSave',
-			'onContentChangeState'       => 'onContentChangeState',
-			'onContentPrepareForm'       => 'onContentPrepareForm',
-			'onWorkflowBeforeTransition' => 'onWorkflowBeforeTransition',
+			'onAjaxRevision'                => 'onAjaxRevision',
+			'onContentAfterDelete'          => 'onContentAfterDelete',
+			'onContentBeforeChangeFeatured' => 'onContentBeforeChangeFeatured',
+			'onContentBeforeChangeState'    => 'onContentBeforeChangeState',
+			'onContentBeforeSave'           => 'onContentBeforeSave',
+			'onContentChangeState'          => 'onContentChangeState',
+			'onContentPrepareForm'          => 'onContentPrepareForm',
+			'onWorkflowBeforeTransition'    => 'onWorkflowBeforeTransition',
 			// Last: after the publishing and featuring plugins, whose changes to the
 			// original a "start revision" transition must not keep.
-			'onWorkflowAfterTransition'  => ['onWorkflowAfterTransition', Priority::MIN],
-			'onWorkflowRevisionButton'   => 'onWorkflowRevisionButton',
+			'onWorkflowAfterTransition'     => ['onWorkflowAfterTransition', Priority::MIN],
+			'onWorkflowRevisionButton'      => 'onWorkflowRevisionButton',
 		];
 	}
 
@@ -167,6 +176,16 @@ final class Revision extends CMSPlugin implements SubscriberInterface
 
 		$action = $this->action($transition);
 		$store  = $this->service->store();
+
+		foreach ($pks as $pk) {
+			// An original in revision only changes through its revision: no other transition.
+			if ($action === '' && ($record = $this->lockedRevision($context, (int) $pk)) !== null) {
+				$event->setStopTransition();
+				$this->lockedMessage($record);
+
+				return;
+			}
+		}
 
 		if ($action === '') {
 			// An ordinary transition must not publish a draft copy as an article of its own:
@@ -272,6 +291,11 @@ final class Revision extends CMSPlugin implements SubscriberInterface
 			return;
 		}
 
+		// An original in revision only changes through its revision.
+		if (($locked = $this->lockedRevision($context, $pk)) !== null) {
+			throw new \RuntimeException($this->lockedText($locked));
+		}
+
 		$record = $this->service->store()->forCopy($context, $pk);
 
 		if ($record === null || $record->createdBy !== (int) $user->id || $user->authorise('core.admin')) {
@@ -286,6 +310,49 @@ final class Revision extends CMSPlugin implements SubscriberInterface
 
 		// AdminModel::save() shows the message of an exception and does not save.
 		throw new \RuntimeException(Text::_('PLG_WORKFLOW_REVISION_MESSAGE_DRAFT_IN_REVIEW'));
+	}
+
+	/**
+	 * Publishing, unpublishing, archiving or trashing an original in revision is refused
+	 * (when Workflow - Publishing does not refuse it already).
+	 */
+	public function onContentBeforeChangeState(BeforeChangeStateEvent $event): void
+	{
+		$context = $this->itemContext($event->getContext());
+
+		if ($context === null) {
+			return;
+		}
+
+		foreach ($event->getPks() as $pk) {
+			if (($record = $this->lockedRevision($context, (int) $pk)) !== null) {
+				// AdminModel::publish() lets the exception through; the controller shows its message.
+				throw new \RuntimeException($this->lockedText($record));
+			}
+		}
+	}
+
+	/**
+	 * Featuring or unfeaturing an original in revision is refused (when Workflow -
+	 * Featuring does not refuse it already).
+	 */
+	public function onContentBeforeChangeFeatured(Event $event): void
+	{
+		$context = $this->itemContext((string) $event->getArgument('extension', ''));
+
+		if ($context === null) {
+			return;
+		}
+
+		foreach ((array) $event->getArgument('pks', []) as $pk) {
+			if (($record = $this->lockedRevision($context, (int) $pk)) !== null) {
+				// ArticleModel::featured() shows the reason and changes nothing.
+				$event->setArgument('abort', true);
+				$event->setArgument('abortReason', $this->lockedText($record));
+
+				return;
+			}
+		}
 	}
 
 	/**
@@ -540,6 +607,8 @@ final class Revision extends CMSPlugin implements SubscriberInterface
 			return;
 		}
 
+		$this->ownChange = true;
+
 		try {
 			$result = $this->service->start(
 				$context,
@@ -554,12 +623,19 @@ final class Revision extends CMSPlugin implements SubscriberInterface
 			// No revision: the original goes back to how it was before the transition.
 			$this->service->restoreStage($context, $pk, $before['stage']);
 			$this->restoreOriginal($context, $pk, $before);
+			$this->ownChange = false;
 
 			throw $e;
 		}
 
 		// A "start revision" transition must leave the published original as it was.
-		if ($this->restoreOriginal($context, $pk, $before)) {
+		try {
+			$restored = $this->restoreOriginal($context, $pk, $before);
+		} finally {
+			$this->ownChange = false;
+		}
+
+		if ($restored) {
 			$this->app()->enqueueMessage(Text::_('PLG_WORKFLOW_REVISION_MESSAGE_STATE_RESTORED'), 'warning');
 		}
 
@@ -621,7 +697,13 @@ final class Revision extends CMSPlugin implements SubscriberInterface
 	 */
 	private function approve(RevisionRecord $record): void
 	{
-		$this->service->approve($record, Text::sprintf('PLG_WORKFLOW_REVISION_VERSION_NOTE', $record->copyId));
+		$this->ownChange = true;
+
+		try {
+			$this->service->approve($record, Text::sprintf('PLG_WORKFLOW_REVISION_VERSION_NOTE', $record->copyId));
+		} finally {
+			$this->ownChange = false;
+		}
 
 		if (isset($this->approveWithWarning[$record->context . ':' . $record->originalId])) {
 			$this->app()->enqueueMessage(Text::sprintf('PLG_WORKFLOW_REVISION_MESSAGE_CONFLICT_OVERWRITTEN', $record->originalId), 'warning');
@@ -677,7 +759,11 @@ final class Revision extends CMSPlugin implements SubscriberInterface
 		$store = $this->service->store();
 
 		if ($record = $store->forOriginal($context, $id)) {
-			$app->enqueueMessage(Text::sprintf('PLG_WORKFLOW_REVISION_NOTICE_ORIGINAL', $record->copyId), 'notice');
+			if ($this->locks()) {
+				$app->enqueueMessage($this->lockedText($record), 'warning');
+			} else {
+				$app->enqueueMessage(Text::sprintf('PLG_WORKFLOW_REVISION_NOTICE_ORIGINAL', $record->copyId), 'notice');
+			}
 		} elseif ($record = $store->forCopy($context, $id)) {
 			$app->enqueueMessage(Text::sprintf('PLG_WORKFLOW_REVISION_NOTICE_COPY', $record->originalId), 'notice');
 		}
@@ -913,6 +999,37 @@ final class Revision extends CMSPlugin implements SubscriberInterface
 		$context = $context === 'com_content.form' ? self::ARTICLE : $context;
 
 		return $this->isSupported($context) ? $context : null;
+	}
+
+	/**
+	 * Are originals locked during their revision (parameter "lock_original")?
+	 */
+	private function locks(): bool
+	{
+		return (bool) $this->params->get('lock_original', 1);
+	}
+
+	/**
+	 * The revision that locks this item: it is an original in revision, the lock is on,
+	 * and the change is not the plugin's own.
+	 */
+	private function lockedRevision(string $context, int $pk): ?RevisionRecord
+	{
+		if ($pk <= 0 || $this->ownChange || !$this->locks()) {
+			return null;
+		}
+
+		return $this->service->store()->forOriginal($context, $pk);
+	}
+
+	private function lockedMessage(RevisionRecord $record): void
+	{
+		$this->app()->enqueueMessage($this->lockedText($record), 'warning');
+	}
+
+	private function lockedText(RevisionRecord $record): string
+	{
+		return Text::sprintf('PLG_WORKFLOW_REVISION_MESSAGE_ORIGINAL_LOCKED', $record->originalId, $record->copyId);
 	}
 
 	/**

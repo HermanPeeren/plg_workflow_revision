@@ -282,6 +282,7 @@ $pluginParams = (new Registry([
     'revision_review_category_id' => (string) $categories['Review'],
     'revise_groups'               => [],
     'revise_others_groups'        => [],
+    'lock_original'               => '1',
     'on_conflict'                 => 'confirm',
     'copy_restricted_images'      => '1',
 ]))->toString();

@@ -36,10 +36,23 @@ The save goes through the component's model, so it is a normal edit: a new versi
 The versions of the draft are moved to the original (and rewritten to carry the original's
 ID, category and alias), so the history shows each step of the revision.
 
-## When the original changes during a revision
+## The original is locked during its revision
 
-Someone may edit the original while its revision is in progress. The option **Changed
-During Revision** decides what approval does then:
+An item in revision can only change through its revision (**Lock During Revision**, on by
+default). Until the revision is approved, or its draft is trashed, nobody can save the
+original, run another transition on it, publish, unpublish, feature or trash it; Super
+Users neither. A second revision of it is refused too. Its edit form says so, and names
+the draft. To change the original otherwise, end the revision first: trash its draft.
+
+The lock covers what goes through Joomla's model events. A batch change in the article
+list (category, access, language, tags) and changes made outside Joomla are not locked;
+on approval the original keeps its own category, access and language anyway.
+
+## When the lock is off
+
+With **Lock During Revision** off, the original can be edited while its revision is in
+progress. The option **Changed During Revision** decides what approval does then (with the
+lock on, it applies to changes the lock does not cover, with its default):
 
 - *Ask for confirmation* (default): the first approval is refused with a message; running
   the transition again copies the revision back;

@@ -169,9 +169,29 @@ describe('Workflow - Revision', () => {
     it('a second revision of the same article is refused', () => {
       cy.loginToAdmin();
       cy.visit(`/administrator/index.php?option=com_content&task=article.edit&id=${site.articles.main}`);
-      cy.get('#system-message-container').should('contain.text', 'This item is in revision');
+      cy.get('#system-message-container').should('contain.text', 'can only change through its revision');
+      cy.siteState('checkin', site.articles.main);
       cy.runTransitionFromList(site.articles.main, site.transitions['Start revision [test]']);
       cy.get('#system-message-container').should('contain.text', 'already in revision');
+      cy.siteState('revision', site.articles.main).its('copy_id').then((id) => expect(Number(id)).to.eq(copyId));
+    });
+
+    it('the original is locked: it cannot be saved, or changed by another transition, also not by a Super User', () => {
+      cy.loginToAdmin();
+      cy.visit(`/administrator/index.php?option=com_content&task=article.edit&id=${site.articles.main}`);
+      cy.get('#jform_title').clear().type('Changed during the revision [test]');
+      cy.submitTask('article.apply');
+      cy.get('#system-message-container').should('contain.text', 'can only change through its revision');
+      cy.siteState('article', site.articles.main).its('title').should('eq', 'Revision article [test]');
+      cy.siteState('checkin', site.articles.main);
+
+      // "Discard revision" goes from any stage and trashes.
+      cy.runTransitionFromList(site.articles.main, site.transitions['Discard revision [test]']);
+      cy.get('#system-message-container').should('contain.text', 'can only change through its revision');
+      cy.siteState('article', site.articles.main).then((original) => {
+        expect(Number(original.state)).to.eq(1);
+        expect(Number(original.stage_id)).to.eq(site.stages.Published);
+      });
       cy.siteState('revision', site.articles.main).its('copy_id').then((id) => expect(Number(id)).to.eq(copyId));
     });
 

@@ -54,7 +54,9 @@ capitalised word (`Workflows`, `Workflowlists`).
 | Event | What the plugin does |
 |---|---|
 | `onContentPrepareForm` | transition form: adds the Revision action (only in a workflow the plugin works in); item form: a notice on an original in revision and on a draft |
-| `onWorkflowBeforeTransition` | refuses a revision of an item already in revision, or by a user who may not (RevisePolicy); on approval applies the ConflictPolicy |
+| `onWorkflowBeforeTransition` | refuses a revision of an item already in revision, or by a user who may not (RevisePolicy); refuses any other transition on an original in revision (the lock); on approval applies the ConflictPolicy |
+| `onContentBeforeChangeState`, `onContentBeforeChangeFeatured` | the lock: refuse publishing, unpublishing, trashing, featuring an original in revision |
+| `onContentBeforeSave` | the lock: refuses saving an original in revision (not the plugin's own save on approval); refuses a reviser's change of a draft in review |
 | `onWorkflowAfterTransition` (priority MIN, after the publishing plugin) | start: makes the draft and puts the original back in its stage and state; draft/review: moves the draft to its category; approved: copies back |
 | `onContentChangeState` (trash), `onContentAfterDelete` | a trashed or deleted draft ends the revision |
 | `onWorkflowRevisionButton` | the plugin's own event, dispatched by the article override: the button's HTML |
