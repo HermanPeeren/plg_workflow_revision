@@ -44,15 +44,21 @@ original, run another transition on it, publish, unpublish, feature or trash it;
 Users neither. A second revision of it is refused too. Its edit form says so, and names
 the draft. To change the original otherwise, end the revision first: trash its draft.
 
-The lock covers what goes through Joomla's model events. A batch change in the article
-list (category, access, language, tags) and changes made outside Joomla are not locked;
-on approval the original keeps its own category, access and language anyway.
+The lock covers what Joomla lets a plugin refuse. Not locked: the **Batch** actions of the
+articles list (access, language, category, tags, workflow stage; Joomla gives a workflow
+plugin no way to stop them), ordering, and changes made outside Joomla. On approval the
+original keeps its own access, language and category, and gets the draft's tags. A batch
+change counts as a change of the original: approval then does what **Changed During
+Revision** says.
+
+The lock is on as soon as a site is updated to 1.1.0, also for revisions already running.
 
 ## When the lock is off
 
 With **Lock During Revision** off, the original can be edited while its revision is in
-progress. The option **Changed During Revision** decides what approval does then (with the
-lock on, it applies to changes the lock does not cover, with its default):
+progress. The option **Changed During Revision** decides what approval does then. (With the
+lock on, the option is hidden, but its stored value still applies to changes the lock does
+not cover.)
 
 - *Ask for confirmation* (default): the first approval is refused with a message; running
   the transition again copies the revision back;

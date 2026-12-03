@@ -8,7 +8,7 @@ This review is a **release step**: before a version is tagged, go through the ch
 the end. The rules that can be checked automatically are tested on every run in
 `tests/Unit/SecurityTest.php` (part of `composer test`, so of CI).
 
-Last full review: 1.0.1, 2026-12-02.
+Last full review: 1.1.0, 2026-12-03.
 
 ## What is input here
 
@@ -36,6 +36,7 @@ Last full review: 1.0.1, 2026-12-02.
 | Allowed / forbidden extensions | `cmd` filter | `revision.xml` |
 | Groups, categories | `intarray` / `integer` filters; normalised again in the policies | `revision.xml`, `RevisePolicy` |
 | Conflict mode | Unknown values become *confirm* | `ConflictPolicy` |
+| Lock During Revision | `filter="integer"`; read as a boolean, default on | `revision.xml`, `Revision::locks()` |
 | `task=start`: method, token | POST only, `Session::checkToken('post')`, logged in | `Revision::startAndGetTarget()` |
 | `task=start`: article ID | Integer; the article must exist, be in a supported, included workflow, in a stage with a *draft* transition the user may execute, and the user must pass RevisePolicy; then Joomla's `Workflow::executeTransition()` checks the transition again | `StartOptions::forItem()`, `RevisePolicy` |
 | `task=start`: return URL | Base64, decoded and only used when `Uri::isInternal()` | `Revision::returnUrl()` |
@@ -127,6 +128,19 @@ No `eval`, `exec`, `unserialize` etc. (checked by `SecurityTest`).
   refused while the original is checked out by another user. The approver may be the
   reviser: see the known limits.
 - My articles only lists the logged-in user's own articles and drafts.
+- **The lock** (Lock During Revision, on by default): an original in revision can only
+  change through its revision, for every user and also without one (CLI). Refused: saving
+  it (backend, frontend, API, restoring a version: `onContentBeforeSave`), any transition
+  other than its revision, also in a workflow the plugin no longer works in
+  (`onWorkflowBeforeTransition`), publishing, unpublishing, trashing (and so deleting,
+  which needs a trashed item) and featuring it (`onContentBeforeChangeState`,
+  `onContentBeforeChangeFeatured`). Not locked: the Batch actions (access, language,
+  category, tags, workflow stage): a batch request only imports content plugins, its
+  event cannot stop the batch, and the table's store sets a new modified date anyway, so
+  approval treats it as a change (Changed During Revision); approval keeps the original's
+  access, language and category. Ordering, check-in and hits change no content.
+  The plugin's own changes (start, approval) pass through a flag that is always reset
+  (`finally`). The messages contain only integers.
 
 ## Known limits
 
@@ -143,6 +157,15 @@ No `eval`, `exec`, `unserialize` etc. (checked by `SecurityTest`).
   file types, sizes, symlinks and existing targets when copying images; filters on the
   settings fields. Documented: self-approval, copied images after approval, the existence
   of media files.
+
+- 1.1.0 (2026-12-03): the lock. An independent code review against Joomla 6.2.2's
+  models and a walk through the manual's Security section. No high findings. Fixed:
+  the lock in a
+  workflow that was excluded later; the lock for a save without a user; the bypass flag
+  reset after a failed start; approval no longer held up by a checked-out original when
+  the lock is on. Documented: the Batch actions are not locked; the
+  stored conflict mode still applies with the lock on; the lock applies at once to
+  running revisions after the update.
 
 ## Release checklist
 

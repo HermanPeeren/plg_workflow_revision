@@ -2,10 +2,12 @@
 
 ## 1.1.0 (unreleased)
 
-- **Lock During Revision** (on by default): an item in revision can only change through
-  its revision. Saving it, other transitions, publishing, unpublishing, featuring and
-  trashing it are refused, for Super Users too, until the revision is approved or its
-  draft is trashed. Changed During Revision only shows when the lock is off.
+- **Lock During Revision** (on by default, also for revisions already running when you
+  update): an item in revision can only change through its revision. Saving it, other
+  transitions, publishing, unpublishing, featuring and trashing it are refused, for Super
+  Users too, until the revision is approved or its draft is trashed. The Batch actions of
+  the articles list cannot be stopped. Changed During Revision only shows when the lock
+  is off. With the lock on, an original left checked out no longer holds up approval.
 - README: how May Revise Items of Others lets every author revise any article, or only
   their own.
 - An end-to-end test of an author revising an article of another author.

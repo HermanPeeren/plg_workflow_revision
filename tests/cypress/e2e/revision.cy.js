@@ -193,6 +193,7 @@ describe('Workflow - Revision', () => {
         expect(Number(original.stage_id)).to.eq(site.stages.Published);
       });
       cy.siteState('revision', site.articles.main).its('copy_id').then((id) => expect(Number(id)).to.eq(copyId));
+
     });
 
     it('the author edits the draft and submits it for review', () => {

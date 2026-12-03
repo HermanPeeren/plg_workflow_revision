@@ -170,12 +170,15 @@ final class Revision extends CMSPlugin implements SubscriberInterface
 		$transition = $event->getArgument('transition');
 		$pks        = (array) $event->getArgument('pks');
 
-		if (!$this->isSupported($context) || !$this->isTransitionIncluded($transition)) {
+		if (!$this->isSupported($context)) {
 			return;
 		}
 
-		$action = $this->action($transition);
-		$store  = $this->service->store();
+		// In a workflow the plugin does not work in (any more), every transition is an
+		// ordinary one: the lock still holds.
+		$included = $this->isTransitionIncluded($transition);
+		$action   = $included ? $this->action($transition) : '';
+		$store    = $this->service->store();
 
 		foreach ($pks as $pk) {
 			// An original in revision only changes through its revision: no other transition.
@@ -185,6 +188,10 @@ final class Revision extends CMSPlugin implements SubscriberInterface
 
 				return;
 			}
+		}
+
+		if (!$included) {
+			return;
 		}
 
 		if ($action === '') {
@@ -287,13 +294,17 @@ final class Revision extends CMSPlugin implements SubscriberInterface
 		$pk      = (int) $table->{$table->getKeyName()};
 		$user    = $this->app()->getIdentity();
 
-		if ($pk <= 0 || !$user instanceof User || !$this->isSupported($context)) {
+		if ($pk <= 0 || !$this->isSupported($context)) {
 			return;
 		}
 
-		// An original in revision only changes through its revision.
+		// An original in revision only changes through its revision, whoever saves it.
 		if (($locked = $this->lockedRevision($context, $pk)) !== null) {
 			throw new \RuntimeException($this->lockedText($locked));
+		}
+
+		if (!$user instanceof User) {
+			return;
 		}
 
 		$record = $this->service->store()->forCopy($context, $pk);
@@ -556,7 +567,8 @@ final class Revision extends CMSPlugin implements SubscriberInterface
 		$checkedOutBy = $this->service->checkedOutBy($record->context, $record->originalId);
 		$user         = $this->app()->getIdentity();
 
-		if ($checkedOutBy > 0 && (!$user instanceof User || $checkedOutBy !== (int) $user->id)) {
+		// (With the lock on, that save is refused anyway.)
+		if (!$this->locks() && $checkedOutBy > 0 && (!$user instanceof User || $checkedOutBy !== (int) $user->id)) {
 			return $this->refuse('PLG_WORKFLOW_REVISION_MESSAGE_ORIGINAL_CHECKED_OUT', $record->originalId);
 		}
 
@@ -610,6 +622,37 @@ final class Revision extends CMSPlugin implements SubscriberInterface
 		$this->ownChange = true;
 
 		try {
+			$restored = $this->startCopy($context, $pk, $draftStageId, $before, $user);
+		} finally {
+			$this->ownChange = false;
+		}
+
+		if ($restored['restored']) {
+			$this->app()->enqueueMessage(Text::_('PLG_WORKFLOW_REVISION_MESSAGE_STATE_RESTORED'), 'warning');
+		}
+
+		$result = $restored['result'];
+
+		$this->app()->enqueueMessage(Text::sprintf('PLG_WORKFLOW_REVISION_MESSAGE_STARTED', $pk, $result['record']->copyId), 'message');
+
+		if ($result['copied'] !== []) {
+			$this->app()->enqueueMessage(Text::plural('PLG_WORKFLOW_REVISION_MESSAGE_N_IMAGES_COPIED', \count($result['copied'])), 'message');
+		}
+	}
+
+	/**
+	 * The plugin's own changes when a revision starts: the copy, and the original put back
+	 * as it was. On failure, the original goes back to how it was before the transition.
+	 *
+	 * @param   array{stage: int, state: int|null, featured: int|null}  $before
+	 *
+	 * @return  array{restored: bool, result: array{record: RevisionRecord, copied: array<string, string>}}
+	 *
+	 * @throws  \RuntimeException
+	 */
+	private function startCopy(string $context, int $pk, int $draftStageId, array $before, User $user): array
+	{
+		try {
 			$result = $this->service->start(
 				$context,
 				$pk,
@@ -623,27 +666,12 @@ final class Revision extends CMSPlugin implements SubscriberInterface
 			// No revision: the original goes back to how it was before the transition.
 			$this->service->restoreStage($context, $pk, $before['stage']);
 			$this->restoreOriginal($context, $pk, $before);
-			$this->ownChange = false;
 
 			throw $e;
 		}
 
 		// A "start revision" transition must leave the published original as it was.
-		try {
-			$restored = $this->restoreOriginal($context, $pk, $before);
-		} finally {
-			$this->ownChange = false;
-		}
-
-		if ($restored) {
-			$this->app()->enqueueMessage(Text::_('PLG_WORKFLOW_REVISION_MESSAGE_STATE_RESTORED'), 'warning');
-		}
-
-		$this->app()->enqueueMessage(Text::sprintf('PLG_WORKFLOW_REVISION_MESSAGE_STARTED', $pk, $result['record']->copyId), 'message');
-
-		if ($result['copied'] !== []) {
-			$this->app()->enqueueMessage(Text::plural('PLG_WORKFLOW_REVISION_MESSAGE_N_IMAGES_COPIED', \count($result['copied'])), 'message');
-		}
+		return ['restored' => $this->restoreOriginal($context, $pk, $before), 'result' => $result];
 	}
 
 	/**
