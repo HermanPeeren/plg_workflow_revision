@@ -58,6 +58,11 @@ instance "Discard revision"). The original stays as it is.
 - **May Revise Their Own Items** limits that to authors in some user groups.
 - **May Revise Items of Others**: user groups that may revise any article (editors).
   They must also be allowed to see it: its access level and its category's.
+  Groups count with their child groups, so choosing *Author* lets every author (and every
+  editor and publisher) revise any article they can see, as on a documentation site where
+  everybody may improve any page; leave it empty where authors may only revise their own
+  articles, as in a magazine. When the revision is approved, only the content is copied
+  back: the article keeps its original author.
 - In all cases the user must also be allowed to execute the transition
   (`core.execute.transition`), as for any transition; Super Users always may.
 

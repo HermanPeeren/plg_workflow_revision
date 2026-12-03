@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- README: how May Revise Items of Others lets every author revise any article, or only
+  their own.
+- An end-to-end test of an author revising an article of another author.
+
 ## 1.0.1 (2026-12-02)
 
 Fixes from a security review.

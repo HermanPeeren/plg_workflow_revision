@@ -356,6 +356,49 @@ describe('Workflow - Revision', () => {
       cy.siteState('access', `${site.articles.author2},1`);
       cy.siteState('params', JSON.stringify({ revise_others_groups: [] }));
     });
+
+    it('with Author in "May Revise Items of Others", an author revises an article of another author', () => {
+      cy.siteState('params', JSON.stringify({ revise_others_groups: ['3'] }));
+
+      cy.loginToSite('author');
+      cy.visit(articleUrl(site.articles.author2));
+      cy.get('.plg-workflow-revision-start button').should('contain.text', 'Revise').click();
+      cy.get('#jform_title').should('exist');
+
+      cy.siteState('revision', site.articles.author2).then((revision) => {
+        const copy = Number(revision.copy_id);
+
+        expect(Number(revision.created_by)).to.eq(site.users.author);
+        cy.siteState('article', copy).its('created_by').then((by) => expect(Number(by)).to.eq(site.users.author));
+
+        // The reviser edits the draft as their own and submits it.
+        cy.visit(`/index.php?option=com_content&task=article.edit&a_id=${copy}`);
+        cy.get('#jform_title').clear().type('Revised by another author [test]');
+        cy.chooseOption('#jform_transition', site.transitions['Submit revision [test]']);
+        cy.window().then((win) => {
+          win.Joomla.submitbutton('article.save');
+        });
+        cy.get('#system-message-container', { timeout: 20000 }).should('contain.text', 'Article saved');
+
+        // An editor approves: the content is copied back, the original author stays.
+        cy.loginToAdmin();
+        cy.visit(`/administrator/index.php?option=com_content&task=article.edit&id=${copy}`);
+        cy.chooseOption('#jform_transition', site.transitions['Approve revision [test]']);
+        cy.submitTask('article.save');
+        cy.get('#system-message-container').should('contain.text', 'The revision was copied to item');
+
+        cy.siteState('revision', site.articles.author2).should('eq', null);
+        cy.siteState('article', site.articles.author2).then((original) => {
+          expect(original.title).to.eq('Revised by another author [test]');
+          expect(Number(original.created_by)).to.eq(site.users.author2);
+          expect(Number(original.state)).to.eq(1);
+        });
+      });
+    });
+
+    after(() => {
+      cy.siteState('params', JSON.stringify({ revise_others_groups: [] }));
+    });
   });
 
   describe('an excluded workflow', () => {
