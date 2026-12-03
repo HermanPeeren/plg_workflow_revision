@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.2.0 (unreleased)
+
+- **Revise Only in Language**: only articles in one language may be revised, for a site
+  where the other languages are translations of it. Either a language of the site, or the
+  source language of Translator Feedback (`com_translations`) when that component is
+  enabled. No Revise button on the other articles, and the revision transition is refused
+  for them, for Super Users too. Articles for All languages may always be revised; a
+  revision already running can be finished. Default: all languages, as before.
+
 ## 1.1.0 (2026-12-03)
 
 - **Lock During Revision** (on by default, also for revisions already running when you

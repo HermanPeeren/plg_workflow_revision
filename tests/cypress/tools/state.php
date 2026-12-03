@@ -114,6 +114,42 @@ switch ($what) {
         echo json_encode(['category' => $id, 'rules' => $rules]) . "\n";
         break;
 
+    case 'language':
+        // "<article id>,<language code>"
+        [$id, $language] = explode(',', $arg) + [1 => '*'];
+        $id              = (int) $id;
+        $rows("UPDATE {$p}content SET language = ? WHERE id = ?", 'si', $language, $id);
+        echo json_encode(['id' => $id, 'language' => $language]) . "
+";
+        break;
+
+    case 'translations':
+        // A stand-in for Translator Feedback (com_translations) with this source language; empty removes it.
+        // A real com_translations is left alone.
+        $real = $rows("SELECT extension_id FROM {$p}extensions WHERE type = 'component' AND element = 'com_translations' AND name <> 'com_translations [test]'");
+
+        if ($real !== []) {
+            fwrite(STDERR, "Translator Feedback is installed on this site
+");
+            exit(1);
+        }
+
+        $rows("DELETE FROM {$p}extensions WHERE type = 'component' AND element = 'com_translations' AND name = 'com_translations [test]'");
+
+        if ($arg !== '') {
+            $params = json_encode(['source_language' => $arg]);
+            $rows(
+                "INSERT INTO {$p}extensions (package_id, name, type, element, folder, client_id, enabled, access, protected, locked, manifest_cache, params, custom_data, ordering, state)
+                 VALUES (0, 'com_translations [test]', 'component', 'com_translations', '', 1, 1, 1, 0, 0, '{}', ?, '', 0, 0)",
+                's',
+                $params
+            );
+        }
+
+        echo json_encode(['translations' => $arg]) . "
+";
+        break;
+
     case 'params':
         $current = json_decode((string) ($rows("SELECT params FROM {$p}extensions WHERE type = 'plugin' AND folder = 'workflow' AND element = 'revision'")[0]['params'] ?? '{}'), true);
         $params  = json_encode(array_merge(\is_array($current) ? $current : [], (array) json_decode($arg, true)));

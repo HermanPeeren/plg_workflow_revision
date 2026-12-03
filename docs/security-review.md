@@ -36,6 +36,7 @@ Last full review: 1.1.0, 2026-12-03.
 | Allowed / forbidden extensions | `cmd` filter | `revision.xml` |
 | Groups, categories | `intarray` / `integer` filters; normalised again in the policies | `revision.xml`, `RevisePolicy` |
 | Conflict mode | Unknown values become *confirm* | `ConflictPolicy` |
+| Revise Only in Language | `filter="cmd"`; empty, `translations` or a language code, compared as a string; Translator Feedback's source language read only when that component is enabled; escaped in the message | `revision.xml`, `LanguagePolicy`, `Revision::languagePolicy()` |
 | Lock During Revision | `filter="integer"`; read as a boolean, default on | `revision.xml`, `Revision::locks()` |
 | `task=start`: method, token | POST only, `Session::checkToken('post')`, logged in | `Revision::startAndGetTarget()` |
 | `task=start`: article ID | Integer; the article must exist, be in a supported, included workflow, in a stage with a *draft* transition the user may execute, and the user must pass RevisePolicy; then Joomla's `Workflow::executeTransition()` checks the transition again | `StartOptions::forItem()`, `RevisePolicy` |
@@ -128,6 +129,9 @@ No `eval`, `exec`, `unserialize` etc. (checked by `SecurityTest`).
   refused while the original is checked out by another user. The approver may be the
   reviser: see the known limits.
 - My articles only lists the logged-in user's own articles and drafts.
+- Revise Only in Language is checked when the revision transition runs (backend,
+  frontend, API), for every user, and also decides the Revise button. It is a rule for the
+  editorial work, not access control: whoever may edit a translation still can.
 - **The lock** (Lock During Revision, on by default): an original in revision can only
   change through its revision, for every user and also without one (CLI). Refused: saving
   it (backend, frontend, API, restoring a version: `onContentBeforeSave`), any transition

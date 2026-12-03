@@ -83,6 +83,8 @@ $e = static fn (mixed $text): string => htmlspecialchars((string) $text, ENT_QUO
 									href="<?php echo $e($article['editUrl']); ?>"><?php echo Text::_('PLG_WORKFLOW_REVISION_BUTTON_CONTINUE'); ?></a>
 							<?php elseif ($article['decision'] === StartDecision::InRevisionByOther) : ?>
 								<span class="text-muted"><?php echo Text::_('PLG_WORKFLOW_REVISION_MY_ARTICLES_STATUS_OTHER'); ?></span>
+							<?php elseif ($article['decision'] === StartDecision::OtherLanguage) : ?>
+								<span class="text-muted"><?php echo Text::_('PLG_WORKFLOW_REVISION_MY_ARTICLES_STATUS_OTHER_LANGUAGE'); ?></span>
 							<?php else : ?>
 								<span class="text-muted"><?php echo Text::_('PLG_WORKFLOW_REVISION_MY_ARTICLES_STATUS_NONE'); ?></span>
 							<?php endif; ?>

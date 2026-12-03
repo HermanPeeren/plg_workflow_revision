@@ -14,6 +14,7 @@ use Joomla\CMS\User\User;
 use Joomla\Database\DatabaseInterface;
 use Joomla\Database\ParameterType;
 use Joomla\Registry\Registry;
+use Yepr\Plugin\Workflow\Revision\Policy\LanguagePolicy;
 use Yepr\Plugin\Workflow\Revision\Policy\RevisePolicy;
 use Yepr\Plugin\Workflow\Revision\Policy\RevisionStep;
 use Yepr\Plugin\Workflow\Revision\Policy\StartDecision;
@@ -35,6 +36,7 @@ final class StartOptions
 		private readonly RevisionStore $store,
 		private readonly RevisePolicy $policy,
 		private readonly WorkflowFilter $filter,
+		private readonly LanguagePolicy $languages,
 	) {
 	}
 
@@ -43,17 +45,23 @@ final class StartOptions
 	 * @param   int     $itemId    The item
 	 * @param   int     $authorId  Its created_by
 	 * @param   User    $user      The current user
+	 * @param   string  $language  Its language code ('*' for all)
 	 *
 	 * @return  array{decision: StartDecision, transition: int, copy: int}
 	 *          The transition to start with (0 if none), the copy to continue (0 if none)
 	 */
-	public function forItem(string $context, int $itemId, int $authorId, User $user): array
+	public function forItem(string $context, int $itemId, int $authorId, User $user, string $language): array
 	{
 		$running = $this->store->forOriginal($context, $itemId);
 		$place   = $this->placeOf($context, $itemId);
 
 		if ($place === null || !$this->filter->allows($place['workflow'])) {
 			return ['decision' => StartDecision::NoTransition, 'transition' => 0, 'copy' => 0];
+		}
+
+		// A translation is not revised; a revision started before that was set may be finished.
+		if ($running === null && !$this->languages->allows($language)) {
+			return ['decision' => $user->guest ? StartDecision::Guest : StartDecision::OtherLanguage, 'transition' => 0, 'copy' => 0];
 		}
 
 		$transition = $running === null ? $this->startTransition($context, $place['workflow'], $place['stage'], $user) : 0;

@@ -6,7 +6,7 @@
 	<copyright>Copyright (C) 2026 Yepr, Herman Peeren. All rights reserved.</copyright>
 	<license>GNU General Public License version 3 or later; see LICENSE.txt</license>
 	<authorUrl>https://yepr.nl</authorUrl>
-	<version>1.1.0</version>
+	<version>1.2.0</version>
 	<description>PLG_WORKFLOW_REVISION_XML_DESCRIPTION</description>
 	<namespace path="src">Yepr\Plugin\Workflow\Revision</namespace>
 	<scriptfile>script.php</scriptfile>
@@ -143,6 +143,17 @@
 					layout="joomla.form.field.list-fancy-select"
 					filter="intarray"
 				/>
+				<field
+					name="revise_language"
+					type="contentlanguage"
+					label="PLG_WORKFLOW_REVISION_REVISE_LANGUAGE_LABEL"
+					description="PLG_WORKFLOW_REVISION_REVISE_LANGUAGE_DESC"
+					default=""
+					filter="cmd"
+					>
+					<option value="">PLG_WORKFLOW_REVISION_REVISE_LANGUAGE_ALL</option>
+					<option value="translations">PLG_WORKFLOW_REVISION_REVISE_LANGUAGE_TRANSLATIONS</option>
+				</field>
 				<field
 					name="lock_original"
 					type="radio"

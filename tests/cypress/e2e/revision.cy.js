@@ -422,6 +422,67 @@ describe('Workflow - Revision', () => {
     });
   });
 
+  describe('Revise Only in Language', () => {
+    const startInAdmin = () => {
+      cy.loginToAdmin();
+      cy.visit(`/administrator/index.php?option=com_content&task=article.edit&id=${site.articles.main}`);
+      cy.chooseOption('#jform_transition', site.transitions['Start revision [test]']);
+      cy.submitTask('article.save');
+    };
+
+    it('a translation is not revised: no Revise button, and the transition is refused, also for a Super User', () => {
+      cy.siteState('params', JSON.stringify({ revise_language: 'en-GB' }));
+      cy.siteState('language', `${site.articles.main},nl-NL`);
+
+      cy.loginToSite('author');
+      cy.visit(articleUrl(site.articles.main));
+      cy.get('.page-header').should('contain.text', 'Revised article [test]');
+      cy.get('.plg-workflow-revision').should('not.exist');
+      cy.visit(myArticlesUrl);
+      cy.get(`.plg-workflow-revision-articles tr[data-id="${site.articles.main}"]`).should('contain.text', 'A translation: not revised');
+
+      startInAdmin();
+      cy.get('#system-message-container').should('contain.text', `Item ${site.articles.main} is not in en-GB`);
+      cy.siteState('revision', site.articles.main).should('eq', null);
+      cy.siteState('checkin', site.articles.main);
+
+      // The source language itself, and an item for all languages, may be revised.
+      for (const language of ['en-GB', '*']) {
+        cy.siteState('language', `${site.articles.main},${language}`);
+        cy.loginToSite('author');
+        cy.visit(articleUrl(site.articles.main));
+        cy.get('.plg-workflow-revision-start button').should('contain.text', 'Revise');
+      }
+    });
+
+    it('takes the source language of Translator Feedback, where it is enabled', () => {
+      cy.siteState('params', JSON.stringify({ revise_language: 'translations' }));
+      cy.siteState('translations', 'de-DE');
+      cy.siteState('language', `${site.articles.main},en-GB`);
+
+      cy.loginToSite('author');
+      cy.visit(articleUrl(site.articles.main));
+      cy.get('.page-header').should('contain.text', 'Revised article [test]');
+      cy.get('.plg-workflow-revision').should('not.exist');
+
+      cy.siteState('language', `${site.articles.main},de-DE`);
+      cy.visit(articleUrl(site.articles.main));
+      cy.get('.plg-workflow-revision-start button').should('contain.text', 'Revise');
+
+      // Without Translator Feedback: any language.
+      cy.siteState('translations', '');
+      cy.siteState('language', `${site.articles.main},en-GB`);
+      cy.visit(articleUrl(site.articles.main));
+      cy.get('.plg-workflow-revision-start button').should('contain.text', 'Revise');
+    });
+
+    after(() => {
+      cy.siteState('translations', '');
+      cy.siteState('language', `${site.articles.main},*`);
+      cy.siteState('params', JSON.stringify({ revise_language: '' }));
+    });
+  });
+
   describe('an excluded workflow', () => {
     it('does nothing: the revision transition of the Basic Workflow makes no draft', () => {
       cy.loginToAdmin();

@@ -84,6 +84,15 @@ instance "Discard revision"). The original stays as it is.
   back: the article keeps its original author.
 - In all cases the user must also be allowed to execute the transition
   (`core.execute.transition`), as for any transition; Super Users always may.
+- **Revise Only in Language** (default: all languages): only articles in this language
+  are revised, for a site where the other languages are translations of it, as on a
+  documentation site written in English and translated from there. There is no Revise
+  button on the other articles, My articles calls them a translation, and the revision
+  transition is refused for them, also for Super Users. Choose *Source language of
+  Translator Feedback* to follow the source language set in the options of the
+  Translator Feedback component (`com_translations`); without that component, enabled,
+  this means all languages. Articles for *All* languages may always be revised, and a
+  revision that has already started can be finished.
 
 ## How an author starts one
 

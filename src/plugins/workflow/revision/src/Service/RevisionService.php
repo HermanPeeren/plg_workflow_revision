@@ -426,6 +426,22 @@ final class RevisionService
 	}
 
 	/**
+	 * The item's language code; '*' (all languages) when it has none.
+	 */
+	public function languageOf(string $context, int $id): string
+	{
+		try {
+			$table = $this->loadTable($context, $id);
+		} catch (\RuntimeException) {
+			return '*';
+		}
+
+		$column = $table->getColumnAlias('language');
+
+		return $table->hasField($column) && (string) $table->{$column} !== '' ? (string) $table->{$column} : '*';
+	}
+
+	/**
 	 * The table of the items in this context: com_content.article → Article.
 	 *
 	 * @throws  \RuntimeException

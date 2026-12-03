@@ -23,6 +23,7 @@ src/
       Policy/                           the decisions, plain PHP, unit-tested:
         RevisionStep.php                  what a transition does to an item (start, to draft/review, approve)
         RevisePolicy.php, StartDecision.php who may start a revision
+        LanguagePolicy.php                in which language (Revise Only in Language)
         CopyPolicy.php                    which columns the draft gets and which go back
         AliasPolicy.php                   the draft's unique alias
         ConflictPolicy.php, ConflictDecision.php the original changed during the revision
@@ -54,7 +55,7 @@ capitalised word (`Workflows`, `Workflowlists`).
 | Event | What the plugin does |
 |---|---|
 | `onContentPrepareForm` | transition form: adds the Revision action (only in a workflow the plugin works in); item form: a notice on an original in revision and on a draft |
-| `onWorkflowBeforeTransition` | refuses a revision of an item already in revision, or by a user who may not (RevisePolicy); refuses any other transition on an original in revision (the lock); on approval applies the ConflictPolicy |
+| `onWorkflowBeforeTransition` | refuses a revision of an item already in revision, by a user who may not (RevisePolicy), or of an item in another language (LanguagePolicy); refuses any other transition on an original in revision (the lock); on approval applies the ConflictPolicy |
 | `onContentBeforeChangeState`, `onContentBeforeChangeFeatured` | the lock: refuse publishing, unpublishing, trashing, featuring an original in revision |
 | `onContentBeforeSave` | the lock: refuses saving an original in revision (not the plugin's own save on approval); refuses a reviser's change of a draft in review |
 | `onWorkflowAfterTransition` (priority MIN, after the publishing plugin) | start: makes the draft and puts the original back in its stage and state; draft/review: moves the draft to its category; approved: copies back |

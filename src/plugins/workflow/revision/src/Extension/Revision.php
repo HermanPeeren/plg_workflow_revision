@@ -13,6 +13,7 @@ namespace Yepr\Plugin\Workflow\Revision\Extension;
 use Joomla\CMS\Application\CMSApplicationInterface;
 use Joomla\CMS\Application\CMSWebApplicationInterface;
 use Joomla\CMS\Categories\CategoryServiceInterface;
+use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Document\HtmlDocument;
 use Joomla\CMS\Event\Model\AfterChangeStateEvent;
 use Joomla\CMS\Event\Model\AfterDeleteEvent;
@@ -40,6 +41,7 @@ use Joomla\Event\SubscriberInterface;
 use Joomla\Registry\Registry;
 use Yepr\Plugin\Workflow\Revision\Policy\ConflictDecision;
 use Yepr\Plugin\Workflow\Revision\Policy\ConflictPolicy;
+use Yepr\Plugin\Workflow\Revision\Policy\LanguagePolicy;
 use Yepr\Plugin\Workflow\Revision\Policy\RevisePolicy;
 use Yepr\Plugin\Workflow\Revision\Policy\RevisionRecord;
 use Yepr\Plugin\Workflow\Revision\Policy\RevisionStep;
@@ -417,7 +419,13 @@ final class Revision extends CMSPlugin implements SubscriberInterface
 			return;
 		}
 
-		$options = $this->startOptions()->forItem(self::ARTICLE, (int) $item->id, (int) ($item->created_by ?? 0), $user);
+		$options = $this->startOptions()->forItem(
+			self::ARTICLE,
+			(int) $item->id,
+			(int) ($item->created_by ?? 0),
+			$user,
+			(string) ($item->language ?? '*')
+		);
 
 		if (!$options['decision']->showsButton()) {
 			return;
@@ -537,6 +545,17 @@ final class Revision extends CMSPlugin implements SubscriberInterface
 
 		if ($reason !== StartDecision::Allowed) {
 			return $this->refuse('PLG_WORKFLOW_REVISION_MESSAGE_MAY_NOT_REVISE', $pk);
+		}
+
+		// Only the language the others are translated from; for Super Users too.
+		$languages = $this->languagePolicy();
+
+		if (!$languages->allows($this->service->languageOf($context, $pk))) {
+			$language = htmlspecialchars((string) $languages->language(), ENT_QUOTES, 'UTF-8');
+
+			$this->app()->enqueueMessage(Text::sprintf('PLG_WORKFLOW_REVISION_MESSAGE_OTHER_LANGUAGE', $pk, $language), 'warning');
+
+			return true;
 		}
 
 		// The reviser gets a full copy: only of an item they may see.
@@ -832,7 +851,13 @@ final class Revision extends CMSPlugin implements SubscriberInterface
 			return $return;
 		}
 
-		$options = $this->startOptions()->forItem(self::ARTICLE, $id, $this->service->authorOf(self::ARTICLE, $id), $user);
+		$options = $this->startOptions()->forItem(
+			self::ARTICLE,
+			$id,
+			$this->service->authorOf(self::ARTICLE, $id),
+			$user,
+			$this->service->languageOf(self::ARTICLE, $id)
+		);
 
 		if ($options['decision'] === StartDecision::ContinueOwn) {
 			return $this->editUrl($options['copy'], $return);
@@ -845,6 +870,7 @@ final class Revision extends CMSPlugin implements SubscriberInterface
 				StartDecision::NotInGroup        => 'PLG_WORKFLOW_REVISION_MESSAGE_CANNOT_START_NOT_IN_GROUP',
 				StartDecision::InRevisionByOther => 'PLG_WORKFLOW_REVISION_MESSAGE_CANNOT_START_OTHER',
 				StartDecision::NoTransition      => 'PLG_WORKFLOW_REVISION_MESSAGE_CANNOT_START_NO_TRANSITION',
+				StartDecision::OtherLanguage     => 'PLG_WORKFLOW_REVISION_MESSAGE_CANNOT_START_OTHER_LANGUAGE',
 				default                          => 'PLG_WORKFLOW_REVISION_MESSAGE_CANNOT_START_NOT_PUBLISHED',
 			};
 
@@ -890,7 +916,7 @@ final class Revision extends CMSPlugin implements SubscriberInterface
 		$articles = [];
 
 		foreach ($this->publishedArticlesOf((int) $user->id) as $row) {
-			$option = $options->forItem(self::ARTICLE, (int) $row['id'], (int) $user->id, $user);
+			$option = $options->forItem(self::ARTICLE, (int) $row['id'], (int) $user->id, $user, (string) $row['language']);
 
 			$articles[] = [
 				'id'       => (int) $row['id'],
@@ -933,7 +959,7 @@ final class Revision extends CMSPlugin implements SubscriberInterface
 		$db      = $this->getDatabase();
 		$context = self::ARTICLE;
 		$query   = $db->createQuery()
-			->select($db->quoteName(['a.id', 'a.title', 'a.catid']))
+			->select($db->quoteName(['a.id', 'a.title', 'a.catid', 'a.language']))
 			->select($db->quoteName('c.title', 'category'))
 			->from($db->quoteName('#__content', 'a'))
 			->join('LEFT', $db->quoteName('#__categories', 'c'), $db->quoteName('c.id') . ' = ' . $db->quoteName('a.catid'))
@@ -966,7 +992,28 @@ final class Revision extends CMSPlugin implements SubscriberInterface
 
 	private function startOptions(): StartOptions
 	{
-		return new StartOptions($this->getDatabase(), $this->service->store(), $this->revisePolicy(), $this->getWorkflowFilter());
+		return new StartOptions(
+			$this->getDatabase(),
+			$this->service->store(),
+			$this->revisePolicy(),
+			$this->getWorkflowFilter(),
+			$this->languagePolicy()
+		);
+	}
+
+	/**
+	 * The language that may be revised: the parameter, or Translator Feedback's source language.
+	 */
+	private function languagePolicy(): LanguagePolicy
+	{
+		$setting = $this->params->get('revise_language', '');
+		$source  = null;
+
+		if ($setting === LanguagePolicy::TRANSLATIONS && ComponentHelper::isEnabled('com_translations')) {
+			$source = (string) ComponentHelper::getParams('com_translations')->get('source_language', 'en-GB');
+		}
+
+		return LanguagePolicy::fromSetting($setting, $source);
 	}
 
 	private function revisePolicy(): RevisePolicy

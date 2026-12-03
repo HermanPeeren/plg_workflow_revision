@@ -40,6 +40,9 @@ enum StartDecision: string
 	/** No "start revision" transition from the item's stage that the user may run. */
 	case NoTransition = 'no_transition';
 
+	/** The item is not in the language that may be revised: it is a translation. */
+	case OtherLanguage = 'other_language';
+
 	/**
 	 * Does the frontend show a button for this?
 	 */
