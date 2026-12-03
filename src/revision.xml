@@ -2,7 +2,7 @@
 <extension type="plugin" group="workflow" method="upgrade">
 	<name>plg_workflow_revision</name>
 	<author>Herman Peeren</author>
-	<creationDate>2026-11</creationDate>
+	<creationDate>2026-12</creationDate>
 	<copyright>Copyright (C) 2026 Yepr, Herman Peeren. All rights reserved.</copyright>
 	<license>GNU General Public License version 3 or later; see LICENSE.txt</license>
 	<authorUrl>https://yepr.nl</authorUrl>
