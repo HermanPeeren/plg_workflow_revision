@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.2.0 (unreleased)
+## 1.2.0 (2026-12-04)
 
 - **Revise Only in Language**: only articles in one language may be revised, for a site
   where the other languages are translations of it. Either a language of the site, or the

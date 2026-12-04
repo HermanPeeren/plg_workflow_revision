@@ -8,7 +8,7 @@ This review is a **release step**: before a version is tagged, go through the ch
 the end. The rules that can be checked automatically are tested on every run in
 `tests/Unit/SecurityTest.php` (part of `composer test`, so of CI).
 
-Last full review: 1.1.0, 2026-12-03.
+Last full review: 1.2.0, 2026-12-03.
 
 ## What is input here
 
