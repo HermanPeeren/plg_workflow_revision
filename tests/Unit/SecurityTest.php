@@ -88,13 +88,15 @@ final class SecurityTest extends TestCase
      */
     public function testEverySettingsFieldIsFiltered(): void
     {
-        foreach (Package::manifest()->xpath('//config//field') ?: [] as $field) {
-            if (\in_array((string) $field['type'], ['note', 'spacer', 'subform'], true)) {
-                continue;
-            }
+        foreach (Package::plugins() as $key => $plugin) {
+            foreach (Package::pluginManifest($plugin['group'])->xpath('//config//field') ?: [] as $field) {
+                if (\in_array((string) $field['type'], ['note', 'spacer', 'subform'], true)) {
+                    continue;
+                }
 
-            self::assertNotSame('', (string) $field['filter'], $field['name'] . ' in the manifest has no filter');
-            self::assertNotSame('raw', (string) $field['filter'], $field['name'] . ' in the manifest is not filtered');
+                self::assertNotSame('', (string) $field['filter'], $field['name'] . ' in ' . $key . ' has no filter');
+                self::assertNotSame('raw', (string) $field['filter'], $field['name'] . ' in ' . $key . ' is not filtered');
+            }
         }
     }
 

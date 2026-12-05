@@ -41,6 +41,8 @@ Last full review: 1.2.0, 2026-12-03.
 | `task=start`: method, token | POST only, `Session::checkToken('post')`, logged in | `Revision::startAndGetTarget()` |
 | `task=start`: article ID | Integer; the article must exist, be in a supported, included workflow, in a stage with a *draft* transition the user may execute, and the user must pass RevisePolicy and LanguagePolicy; then Joomla's `Workflow::executeTransition()` checks the transition again | `StartOptions::forItem()`, `RevisePolicy`, `LanguagePolicy` |
 | `task=start`: return URL | Base64, decoded and only used when `Uri::isInternal()` | `Revision::returnUrl()` |
+| `task=list`: search `q` | Only read for a user in May Revise Items of Others or a Super User; `getString`, cut to 100 characters; `%`, `_` and `\` escaped for LIKE and the value bound; shown escaped | `Revision::myArticles()`, `Revision::revisableArticles()`, `tmpl/myarticles.php` |
+| Replace the Edit Link | `filter="integer"`; read as a boolean, default on | `revision.xml`, `Revision::onWorkflowRevisionPrepareItem()` |
 | Paths in the item's content | Only relative paths under the local filesystem's folders, or URLs of the site itself; `..`, backslashes, NUL, other hosts and schemes ignored; on disk again checked with `realpath()` to stay below the site root; nothing is overwritten | `MediaPaths`, `LocalFileStore` |
 
 ### No 2: client-side security is no security
@@ -128,7 +130,15 @@ No `eval`, `exec`, `unserialize` etc. (checked by `SecurityTest`).
   the permission to approve is the permission to change the original. Approval is
   refused while the original is checked out by another user. The approver may be the
   reviser: see the known limits.
-- My articles only lists the logged-in user's own articles and drafts.
+- My articles lists the logged-in user's own articles and drafts. Its search for any
+  article is only there for users in May Revise Items of Others and Super Users, and only
+  finds published articles in published categories whose access level and category
+  access level are the user's, in the workflows of the plugin and the language that is
+  revised; whether each may be revised is then decided as for the Revise button, and
+  starting one is checked again by `task=start`.
+- Replace the Edit Link only hides a link (the article's `access-edit` for the page being
+  shown); it grants nothing and takes no right away. Content - Revision only forwards
+  events and does nothing when Workflow - Revision is disabled.
 - Revise Only in Language is checked when the revision transition runs (backend,
   frontend, API), for every user, and also decides the Revise button. It is a rule for the
   editorial work, not access control: whoever may edit a translation still can. It uses

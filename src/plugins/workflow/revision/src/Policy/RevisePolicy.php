@@ -61,6 +61,17 @@ final class RevisePolicy
 	}
 
 	/**
+	 * May this user revise items of others (if they may see them)? Super Users may.
+	 *
+	 * @param   list<int>  $userGroups   The user's authorised (inherited) groups
+	 * @param   bool       $isSuperUser  core.admin
+	 */
+	public function revisesOthers(array $userGroups, bool $isSuperUser = false): bool
+	{
+		return $isSuperUser || ($this->othersGroups !== [] && array_intersect(self::ids($userGroups), $this->othersGroups) !== []);
+	}
+
+	/**
 	 * Why (not)?
 	 *
 	 * @param   int        $userId       0 for a guest

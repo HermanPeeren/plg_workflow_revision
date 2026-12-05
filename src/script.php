@@ -11,16 +11,21 @@
 \defined('_JEXEC') or die;
 
 use Joomla\CMS\Application\CMSApplicationInterface;
+use Joomla\CMS\Factory;
 use Joomla\CMS\Installer\InstallerAdapter;
 use Joomla\CMS\Installer\InstallerScriptInterface;
+use Joomla\Database\DatabaseInterface;
+use Joomla\Database\ParameterType;
 use Joomla\DI\Container;
 use Joomla\DI\ServiceProviderInterface;
 
 /**
- * Install script for the Workflow - Revision plugin, as a service provider.
+ * Install script of the package Workflow - Revision.
  *
- * Refuses a site it cannot run on. The plugin is NOT enabled on install: it needs its
- * Revision Draft category and the workflows it works in first, so it is enabled by hand.
+ * Content - Revision only forwards the article page's events to Workflow - Revision, so it
+ * is enabled with it: when the package brings it for the first time and Workflow -
+ * Revision is already enabled (a site updating from the plugin on its own), it is enabled.
+ * On a new site both stay disabled until Workflow - Revision is set up.
  */
 return new class () implements ServiceProviderInterface {
 	public function register(Container $container): void
@@ -28,15 +33,12 @@ return new class () implements ServiceProviderInterface {
 		$container->set(
 			InstallerScriptInterface::class,
 			static fn (): InstallerScriptInterface => new class () implements InstallerScriptInterface {
-				/**
-				 * The oldest Joomla this runs on: the provider uses lazy plugin loading
-				 * ($container->lazy()), which came in Joomla 6.1.
-				 */
-				private const MINIMUM_JOOMLA = '6.1';
-
-				private const MINIMUM_PHP = '8.3';
-
 				private ?CMSApplicationInterface $app = null;
+
+				/**
+				 * Was Content - Revision installed before this package ran?
+				 */
+				private bool $hadContentPlugin = true;
 
 				public function setApplication(CMSApplicationInterface $app): void
 				{
@@ -60,26 +62,8 @@ return new class () implements ServiceProviderInterface {
 
 				public function preflight(string $type, InstallerAdapter $adapter): bool
 				{
-					if ($type === 'uninstall') {
-						return true;
-					}
-
-					if (version_compare(PHP_VERSION, self::MINIMUM_PHP, '<')) {
-						$this->app?->enqueueMessage(
-							\sprintf('The Workflow - Revision plugin needs PHP %s or later.', self::MINIMUM_PHP),
-							'error'
-						);
-
-						return false;
-					}
-
-					if (version_compare(JVERSION, self::MINIMUM_JOOMLA, '<')) {
-						$this->app?->enqueueMessage(
-							\sprintf('The Workflow - Revision plugin needs Joomla %s or later.', self::MINIMUM_JOOMLA),
-							'error'
-						);
-
-						return false;
+					if ($type === 'install' || $type === 'update' || $type === 'discover_install') {
+						$this->hadContentPlugin = $this->enabledState('content') !== null;
 					}
 
 					return true;
@@ -87,15 +71,71 @@ return new class () implements ServiceProviderInterface {
 
 				public function postflight(string $type, InstallerAdapter $adapter): bool
 				{
-					if ($type === 'install') {
-						$this->app?->enqueueMessage(
-							'Workflow - Revision is installed, not enabled. Set its Revision Draft category and its workflows first, '
-							. 'then enable it.',
-							'notice'
-						);
+					if ($type === 'uninstall' || $this->hadContentPlugin) {
+						return true;
 					}
 
+					if ($this->enabledState('workflow') === 1) {
+						$this->enable('content');
+						$this->app?->enqueueMessage(
+							'Content - Revision is installed and enabled: it shows the Revise button on articles and takes away '
+							. 'the Edit link of published articles in the workflows of Workflow - Revision.',
+							'notice'
+						);
+
+						return true;
+					}
+
+					$this->app?->enqueueMessage(
+						'Workflow - Revision and Content - Revision are installed, not enabled. Set up Workflow - Revision '
+						. '(its Revision Draft category and its workflows) first, then enable both.',
+						'notice'
+					);
+
 					return true;
+				}
+
+				/**
+				 * 1 or 0 for an installed plugin "revision" of this group, null if there is none.
+				 */
+				private function enabledState(string $group): ?int
+				{
+					$db      = Factory::getContainer()->get(DatabaseInterface::class);
+					$type    = 'plugin';
+					$element = 'revision';
+					$query   = $db->createQuery()
+						->select($db->quoteName('enabled'))
+						->from($db->quoteName('#__extensions'))
+						->where($db->quoteName('type') . ' = :type')
+						->where($db->quoteName('folder') . ' = :folder')
+						->where($db->quoteName('element') . ' = :element')
+						->bind(':type', $type)
+						->bind(':folder', $group)
+						->bind(':element', $element);
+
+					$enabled = $db->setQuery($query)->loadResult();
+
+					return $enabled === null ? null : (int) $enabled;
+				}
+
+				private function enable(string $group): void
+				{
+					$db      = Factory::getContainer()->get(DatabaseInterface::class);
+					$type    = 'plugin';
+					$element = 'revision';
+					$one     = 1;
+					$query   = $db->createQuery()
+						->update($db->quoteName('#__extensions'))
+						->set($db->quoteName('enabled') . ' = :enabled')
+						->where($db->quoteName('type') . ' = :type')
+						->where($db->quoteName('folder') . ' = :folder')
+						->where($db->quoteName('element') . ' = :element')
+						->bind(':enabled', $one, ParameterType::INTEGER)
+						->bind(':type', $type)
+						->bind(':folder', $group)
+						->bind(':element', $element);
+
+					$db->setQuery($query)->execute();
 				}
 			}
 		);

@@ -2,19 +2,30 @@
 
 ## Layout
 
-`src/` is the root of the installable package, laid out as it will be on a site:
+`src/` is the root of the installable package `pkg_workflow_revision`, laid out as it will
+be on a site. The package lists its plugins as folders, not zips, so `build/build.php`
+zips `src/` as it is:
 
 ```
 src/
-  revision.xml                          the manifest; <files folder="plugins/workflow/revision">
-  script.php                            install script: Joomla 6.1 / PHP 8.3 checks; leaves the plugin disabled
+  pkg_workflow_revision.xml             the package manifest; the update server; <files folder="plugins">
+  script.php                            package script: enables Content - Revision when it comes new to a
+                                        site where Workflow - Revision is already enabled
+  language/en-GB/                       pkg_workflow_revision.sys.ini
+  plugins/content/revision/             Content - Revision: forwards the article views' events
+    revision.xml                        its manifest
+    services/provider.php               gets the application's dispatcher
+    src/Extension/Revision.php          onContentPrepare → onWorkflowRevisionPrepareItem,
+                                        onContentAfterTitle → onWorkflowRevisionButton
   plugins/workflow/revision/
+    revision.xml                        the plugin's manifest (its <files> relative to this folder)
+    script.php                          install script: Joomla 6.1 / PHP 8.3 checks; leaves the plugin disabled
     services/provider.php               the composition root: builds the plugin and its services lazily
     forms/action.xml                    the transition action: Revision (draft / review / approved)
     language/en-GB/                     plg_workflow_revision(.sys).ini
     sql/                                #__workflow_revisions (install, uninstall, updates), MySQL and PostgreSQL
     tmpl/button.php                     the Revise / Continue button above an article
-    tmpl/myarticles.php                 the My articles page
+    tmpl/myarticles.php                 the My articles page, with the search for any article
     src/
       Extension/Revision.php            the plugin: the events and the com_ajax entry point
       Service/RevisionService.php       start, move, approve: the work on tables, history, fields, tags
@@ -38,16 +49,15 @@ src/
       Workflow/WorkflowFilter(Trait).php included / excluded workflows (shared with Workflow - Category)
       Field/WorkflowsField.php          list of all workflows (type="Workflows")
       Rule/WorkflowlistsRule.php        no workflow both included and excluded
-overrides/html/com_content/article/default.php   the article override with the Revise button (not in the package)
 tests/
   Unit/                                 PHPUnit, no Joomla, no database
-  Support/                              Package.php (the package's parts, from the manifest), MemoryFileStore.php
+  Support/                              Package.php (the package's parts, from the manifests), MemoryFileStore.php
   cypress/                              specs against the development site; tools/state.php reads the database
-build/build.php                         zips src/ into build/plg_workflow_revision-<version>.zip
+build/build.php                         zips src/ into build/pkg_workflow_revision-<version>.zip
 tools/                                  install-local.php, setup-test-site.php, add-update.php, phpstan-bootstrap.php
 ```
 
-The namespace is `Yepr\Plugin\Workflow\Revision`. Form field and rule type names are one
+The namespaces are `Yepr\Plugin\Workflow\Revision` and `Yepr\Plugin\Content\Revision`. Form field and rule type names are one
 capitalised word (`Workflows`, `Workflowlists`).
 
 ## The events
@@ -60,7 +70,8 @@ capitalised word (`Workflows`, `Workflowlists`).
 | `onContentBeforeSave` | the lock: refuses saving an original in revision (not the plugin's own save on approval); refuses a reviser's change of a draft in review |
 | `onWorkflowAfterTransition` (priority MIN, after the publishing plugin) | start: makes the draft and puts the original back in its stage and state; draft/review: moves the draft to its category; approved: copies back |
 | `onContentChangeState` (trash), `onContentAfterDelete` | a trashed or deleted draft ends the revision |
-| `onWorkflowRevisionButton` | the plugin's own event, dispatched by the article override: the button's HTML |
+| `onWorkflowRevisionButton` | the plugin's own event, dispatched by Content - Revision on `onContentAfterTitle` of an article page (or by an article override of 1.2): the button's HTML, once per article |
+| `onWorkflowRevisionPrepareItem` | the plugin's own event, dispatched by Content - Revision on `onContentPrepare` of the article, category and featured views: switches off `access-edit` of a published article in a workflow of the plugin (Replace the Edit Link), so the views show no Edit link |
 | `onAjaxRevision` | `task=start` (POST, token): start and redirect to the draft's edit form; `task=list`: My articles |
 
 The transition handlers skip unless `isSupported($context) && isTransitionIncluded($transition)`.
@@ -128,7 +139,7 @@ workflows and versions on for articles and creates:
 - Restricted FS jailing the Authors group; the plugin's options; a tag and a custom field;
 - fresh test articles (with images, a tag and a field value) and their history; the old
   ones, their revision records and the copied images are removed;
-- the article override in Cassiopeia.
+- Content - Revision enabled, and an article override of 1.2 in Cassiopeia removed.
 
 It prints the IDs as JSON.
 
@@ -136,21 +147,26 @@ It prints the IDs as JSON.
 
 | Command | What it does |
 |---|---|
-| `composer test` | PHPUnit (226 tests), including `PackageTest` and `SecurityTest` |
+| `composer test` | PHPUnit (264 tests), including `PackageTest` and `SecurityTest` |
 | `composer analyse` | PHPStan, level 8 with deprecation rules, against the Joomla in `/joomla` |
 | `composer cs` | phpcs: PSR-12, with Joomla's tabs in `src/` |
 | `composer cs-fix` | php-cs-fixer on tests, build and tools |
 | `composer audit` | known vulnerabilities in the dependencies |
 | `composer build` | the package zip in `build/` |
 | `composer install-local` | build, then install into `/joomla` through Joomla's CLI |
-| `npx cypress run` | the Cypress specs (18, about a minute); copy `cypress.env.json.dist` to `cypress.env.json` first |
+| `npx cypress run` | the Cypress specs (32, about two minutes); copy `cypress.env.json.dist` to `cypress.env.json` first |
 
 CI runs test, analyse, cs, audit and build on every push. Cypress needs the development
 site, so it is run by hand.
 
 ## Releasing
 
-1. Bump `<version>` in `src/revision.xml` and add the version to `CHANGELOG.md`.
+1. Bump `<version>` in `src/pkg_workflow_revision.xml` and in the manifests of both
+   plugins (`PackageTest` checks they are the same), add an empty schema update
+   `sql/updates/*/<version>.sql` when the table does not change, and add the version to
+   `CHANGELOG.md`. The release adds the package and the plugin to `updates.xml`, both with
+   the package zip: a site with the plugin on its own (up to 1.2.0) updates into the
+   package.
 2. Go through the checklist in [security-review.md](security-review.md) and set its "Last
    full review" line to the new version.
 3. Run the Cypress specs on the development site.
@@ -176,8 +192,12 @@ site, so it is run by hand.
   is not jailed, so no images are copied for them (and they don't need it).
 - **Batch move.** Joomla 6.2 does not load workflow plugins in `batchMove()`: a batch move
   of a draft is not seen by the plugin (it stays a draft; its record still points to it).
-- **The Revise button needs the override** (or another way to dispatch
-  `onWorkflowRevisionButton`); see [selecting-articles.md](selecting-articles.md).
+- **The Edit link** goes only in com_content's article, category and featured views,
+  which dispatch `onContentPrepare` with the article's own params. A module or another
+  extension that shows an Edit link decides on its own. Taking the link away is not access
+  control: who may edit a published article can still open its edit form by its URL, or
+  in the administrator.
+- **The Revise button** is on the article page only, not in category and featured lists.
 - **Self-approval.** A user who may run both the start and the approving transition can
   approve their own revision. Give the approving transition to other groups than the
   revisers if a second pair of eyes is required.

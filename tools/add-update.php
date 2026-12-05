@@ -1,9 +1,9 @@
 <?php
 
 /**
- * Add the release just built to updates.xml, the plugin's update server.
+ * Add the release just built to updates.xml, the package's update server.
  *
- *   php tools/add-update.php build/plg_workflow_category-1.0.0.zip
+ *   php tools/add-update.php build/pkg_workflow_revision-1.3.0.zip
  *
  * The release workflow runs this after the build and commits updates.xml to main,
  * which Joomla reads through raw.githubusercontent.com (the <updateservers> URL in the
@@ -12,6 +12,10 @@
  *
  * Every release stays in the file, newest first: Joomla picks the newest one that fits
  * the site's Joomla version.
+ *
+ * Two entries per release, with the same zip: one for the package, and one for the plugin
+ * Workflow - Revision, which up to 1.2.0 was installed on its own with this update server.
+ * Such a site sees the plugin's update, and installing it installs the package.
  */
 
 declare(strict_types=1);
@@ -32,16 +36,9 @@ if ($manifest === false) {
     exit(1);
 }
 
-$name    = trim((string) $manifest->name);
-$version = trim((string) $manifest->version);
-$group   = (string) $manifest['group'];
-$element = '';
-
-foreach ($manifest->files->folder as $folder) {
-    if ((string) $folder['plugin'] !== '') {
-        $element = (string) $folder['plugin'];
-    }
-}
+$name       = trim((string) $manifest->name);
+$version    = trim((string) $manifest->version);
+$repository = 'https://github.com/HermanPeeren/plg_workflow_revision';
 
 $updatesFile = $root . '/updates.xml';
 $document    = new DOMDocument('1.0', 'UTF-8');
@@ -69,57 +66,24 @@ foreach ($xpath->query('/updates/update[version="' . $version . '"]') ?: [] as $
     }
 }
 
-$repository = 'https://github.com/HermanPeeren/' . $name;
-$fields     = [
-    'name'        => trim((string) $manifest->name),
-    'description' => 'Workflow plugin ' . $name . ' ' . $version,
-    'element'     => $element,
-    'type'        => 'plugin',
-    'folder'      => $group,
-    'client'      => 'site',
-    'version'     => $version,
-    'infourl'     => $repository . '/releases/tag/v' . $version,
+$entries = [
+    [
+        'name'        => $name,
+        'description' => 'Workflow - Revision (package) ' . $version,
+        'element'     => $name,
+        'type'        => 'package',
+        'folder'      => '',
+    ],
+    [
+        'name'        => 'plg_workflow_revision',
+        'description' => 'Workflow plugin plg_workflow_revision ' . $version . ', as part of the package ' . $name,
+        'element'     => 'revision',
+        'type'        => 'plugin',
+        'folder'      => 'workflow',
+    ],
 ];
 
-$update = $document->createElement('update');
-
-foreach ($fields as $tag => $value) {
-    $node = $document->createElement($tag);
-    $node->appendChild($document->createTextNode($value));
-    $update->appendChild($node);
-}
-
-$infourl = $update->getElementsByTagName('infourl')->item(0);
-
-if ($infourl instanceof DOMElement) {
-    $infourl->setAttribute('title', $name);
-}
-
-$downloads = $document->createElement('downloads');
-$download  = $document->createElement('downloadurl');
-$download->setAttribute('type', 'full');
-$download->setAttribute('format', 'zip');
-$download->appendChild($document->createTextNode($repository . '/releases/download/v' . $version . '/' . basename($package)));
-$downloads->appendChild($download);
-$update->appendChild($downloads);
-
-$sha512 = $document->createElement('sha512');
-$sha512->appendChild($document->createTextNode((string) hash_file('sha512', $package)));
-$update->appendChild($sha512);
-
-$tags = $document->createElement('tags');
-$tags->appendChild($document->createElement('tag', 'stable'));
-$update->appendChild($tags);
-
-$platform = $document->createElement('targetplatform');
-$platform->setAttribute('name', 'joomla');
-$platform->setAttribute('version', '6\.[1-9]');
-$update->appendChild($platform);
-
-$php = $document->createElement('php_minimum', '8.3');
-$update->appendChild($php);
-
-// Newest first.
+// Newest first: before the first entry there is.
 $first = null;
 
 foreach ($updates->childNodes as $child) {
@@ -129,7 +93,58 @@ foreach ($updates->childNodes as $child) {
     }
 }
 
-$updates->insertBefore($update, $first);
+$hash = (string) hash_file('sha512', $package);
+
+foreach ($entries as $entry) {
+    $fields = $entry + [
+        'client'  => 'site',
+        'version' => $version,
+        'infourl' => $repository . '/releases/tag/v' . $version,
+    ];
+
+    if ($fields['folder'] === '') {
+        unset($fields['folder']);
+    }
+
+    $update = $document->createElement('update');
+
+    foreach ($fields as $tag => $value) {
+        $node = $document->createElement($tag);
+        $node->appendChild($document->createTextNode($value));
+        $update->appendChild($node);
+    }
+
+    $infourl = $update->getElementsByTagName('infourl')->item(0);
+
+    if ($infourl instanceof DOMElement) {
+        $infourl->setAttribute('title', $name);
+    }
+
+    $downloads = $document->createElement('downloads');
+    $download  = $document->createElement('downloadurl');
+    $download->setAttribute('type', 'full');
+    $download->setAttribute('format', 'zip');
+    $download->appendChild($document->createTextNode($repository . '/releases/download/v' . $version . '/' . basename($package)));
+    $downloads->appendChild($download);
+    $update->appendChild($downloads);
+
+    $sha512 = $document->createElement('sha512');
+    $sha512->appendChild($document->createTextNode($hash));
+    $update->appendChild($sha512);
+
+    $tags = $document->createElement('tags');
+    $tags->appendChild($document->createElement('tag', 'stable'));
+    $update->appendChild($tags);
+
+    $platform = $document->createElement('targetplatform');
+    $platform->setAttribute('name', 'joomla');
+    $platform->setAttribute('version', '6\.[1-9]');
+    $update->appendChild($platform);
+
+    $update->appendChild($document->createElement('php_minimum', '8.3'));
+
+    $updates->insertBefore($update, $first);
+}
 
 // Once more through the parser, so the new entry is indented like the rest.
 $pretty = new DOMDocument('1.0', 'UTF-8');

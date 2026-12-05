@@ -2,7 +2,8 @@ name: Release
 
 # Pushing a tag v<version> is the whole release procedure: the checks run, the
 # package is built and attached to a GitHub release, and updates.xml on main gets
-# the new version, so sites with the plugin see the update.
+# the new version, so sites with the package (or the plugin on its own, up to 1.2.0)
+# see the update.
 on:
   push:
     tags:
@@ -107,15 +108,24 @@ jobs:
                 exit(1);
             }
 
-            $folder   = (string) $manifest->files["folder"];
-            $required = [basename(glob("src/*.xml")[0]), "$folder/services/provider.php"];
+            // The package: its manifest, its script and its language file.
+            $required = [basename(glob("src/*.xml")[0]), "language/en-GB/" . $manifest->name . ".sys.ini"];
 
             if (isset($manifest->scriptfile)) {
                 $required[] = (string) $manifest->scriptfile;
             }
 
-            foreach (["", ".sys"] as $suffix) {
-                $required[] = "$folder/language/en-GB/" . $manifest->name . "$suffix.ini";
+            // Each plugin, a folder in the package: its manifest, provider and language files.
+            foreach ($manifest->files->file as $file) {
+                $dir  = $manifest->files["folder"] . "/" . $file;
+                $name = "plg_" . $file["group"] . "_" . $file["id"];
+
+                $required[] = "$dir/" . $file["id"] . ".xml";
+                $required[] = "$dir/services/provider.php";
+
+                foreach (["", ".sys"] as $suffix) {
+                    $required[] = "$dir/language/en-GB/$name$suffix.ini";
+                }
             }
 
             foreach ($required as $file) {

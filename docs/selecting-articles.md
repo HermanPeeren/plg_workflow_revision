@@ -5,7 +5,7 @@ category denies them `core.edit.own`, or the workflow stage has no transition fo
 the backend). The revision starts with a transition on the *published* article, so the
 author needs a way to pick the article and run that transition, on the site.
 
-Two prototypes are built; both end in the same place: the draft in the site's edit form.
+Two ways are built; both end in the same place: the draft in the site's edit form.
 
 ## Who may
 
@@ -29,8 +29,8 @@ once more and fires the plugin events as in the backend.
 
 ## A. A "Revise" button on the article
 
-`overrides/html/com_content/article/default.php`, copied to
-`templates/<template>/html/com_content/article/default.php`, shows above the article:
+Content - Revision, a content plugin in the same package, shows below the article's title
+(`onContentAfterTitle`):
 
 - **Revise**: a small POST form to
   `index.php?option=com_ajax&group=workflow&plugin=revision&format=html&task=start` with
@@ -39,28 +39,29 @@ once more and fires the plugin events as in the backend.
 - **Continue your revision**: a link to that edit form, when the user's revision exists;
 - nothing in all other cases (guests, other authors, articles outside the workflows).
 
-### Why an override, and not a content event
+### Why a second plugin
 
-The natural place would be `onContentAfterTitle` / `onContentBeforeDisplay`, but the
-article view only imports the *content* plugins
-(`components/com_content/src/View/Article/HtmlView.php`: `importPlugin('content')`).
-Workflow plugins are imported only by the workflow code itself (`Workflow`,
-`WorkflowBehaviorTrait`, versioning) and the backend articles list, so on the article page
-this plugin is not loaded and its subscribers are never called. Core's own Edit icon is
-not a way either: `layouts/joomla/content/icons` is only rendered for a user who may edit
-the article, which is exactly what the author may not.
+The natural place is `onContentAfterTitle`, but the article view only imports the
+*content* plugins (`components/com_content/src/View/Article/HtmlView.php`:
+`importPlugin('content')`). Workflow plugins are imported only by the workflow code itself
+(`Workflow`, `WorkflowBehaviorTrait`, versioning) and the backend articles list, so on the
+article page Workflow - Revision is not loaded and its subscribers are never called.
+Content - Revision is: it loads Workflow - Revision and forwards the event as the plugin's
+own event `onWorkflowRevisionButton`, so all decisions stay in one plugin.
 
-The override is three lines plus core's layout: it imports this plugin, dispatches the
-plugin's own event `onWorkflowRevisionButton` with the article, prints the HTML the
-plugin returns, and then `require`s core's article layout. A template that already has an
-article override gets the first block at its top.
+In 1.2 this was a template override of the article layout that dispatched the same event.
+The content plugin needs no template work and also covers the category and featured
+views, where it takes the Edit link away (below). The button is rendered once per article,
+so a leftover override does no harm.
 
-Alternatives considered:
+### The Edit link
 
-- a tiny **content plugin** in the same package that forwards `onContentAfterTitle` to this
-  plugin: no override, but a second extension to install and enable;
-- a **system plugin** event (`onBeforeRender`) injecting the button into the document:
-  fragile (where in the HTML?) and runs on every page.
+Core shows the Edit link when the article's params say `access-edit`. The article,
+category and featured views dispatch `onContentPrepare` with those params, before the
+layout reads them; Content - Revision forwards it as `onWorkflowRevisionPrepareItem`, and
+Workflow - Revision switches `access-edit` off for a published article in its workflows
+(option **Replace the Edit Link**). The edit form computes `access-edit` again in its own
+model, so drafts and articles that are not yet published are edited as before.
 
 ## B. "My articles"
 
@@ -72,8 +73,12 @@ from a menu item (*System Links → URL*), shows in the site template:
   workflow (at most 100, most recently changed first), each with *Revise*, *Continue your
   revision*, or why not (*Being revised by somebody else*, *Cannot be revised*).
 
-Editors in *May Revise Items of Others* see only their own articles here; they start a
-revision of someone else's article with the button on the article, or in the backend.
+Users in *May Revise Items of Others* (and Super Users) also get **Revise Any Article**:
+a search by title. It finds at most 25 published articles, by title, in published
+categories they may see (both access levels), in the workflows of the plugin and the
+language that is revised, each with the same Revise / Continue / why-not as their own
+articles. It is a plain GET form on the same page, so it works without JavaScript and can
+be bookmarked; with thousands of articles a full drop-down would be too long.
 
 It is rendered by the plugin with `tmpl/myarticles.php`, so a template can override it in
 `templates/<template>/html/plg_workflow_revision/myarticles.php`.
@@ -88,8 +93,9 @@ Alternatives considered:
 ## Findings
 
 - Both work on the development site with a jailed author; Cypress checks the button, the
-  continue link, My articles, a refused forged POST of another author, a POST without the
-  token, and the whole cycle (`tests/cypress/e2e/revision.cy.js`).
+  continue link, My articles and its search, the Edit link (gone in the workflow, kept
+  outside it and with the option off), a refused forged POST of another author, a POST
+  without the token, and the whole cycle (`tests/cypress/e2e/revision.cy.js`).
 - After the redirect the author is in the normal frontend edit form; the stage's
   transitions (Submit revision) are in its transition field, so no more custom UI is
   needed for the rest of the cycle.
@@ -100,5 +106,5 @@ Alternatives considered:
 
 Use **both**: the button where the author reads the article, and My articles as the
 author's overview (it is also the only place that lists the drafts in progress, which
-are unpublished and so not on the site). If installing an override is a problem on a
-site, add the forwarding content plugin (alternative of A) to the package.
+are unpublished and so not on the site, and, for those who revise others' articles, the
+place to find any article).

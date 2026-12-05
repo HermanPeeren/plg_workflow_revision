@@ -9,6 +9,9 @@ parameters:
     paths:
         - src/plugins/workflow/revision/src
         - src/plugins/workflow/revision/services
+        - src/plugins/workflow/revision/script.php
+        - src/plugins/content/revision/src
+        - src/plugins/content/revision/services
         - src/script.php
         - tests
         - build

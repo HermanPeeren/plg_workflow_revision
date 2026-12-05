@@ -99,6 +99,44 @@ describe('Workflow - Revision', () => {
     });
   });
 
+  describe('the Edit link is replaced by the Revise button', () => {
+    const editLinkOf = (id) => `a[href*="task=article.edit"][href*="a_id=${id}"]`;
+
+    it('is gone from a published article in the workflow, on its page and in its category, also for a publisher', () => {
+      cy.loginToSite('publisher');
+      cy.visit(articleUrl(site.articles.main));
+      cy.get('.page-header').should('contain.text', 'Revision article [test]');
+      cy.get(editLinkOf(site.articles.main)).should('not.exist');
+
+      cy.visit(`/index.php?option=com_content&view=category&id=${site.categories.Manual}`);
+      cy.get('body').should('contain.text', 'Revision article [test]');
+      cy.get(editLinkOf(site.articles.main)).should('not.exist');
+      cy.get(editLinkOf(site.articles.author2)).should('not.exist');
+    });
+
+    it('stays outside the workflows of the plugin', () => {
+      cy.loginToSite('publisher');
+      cy.visit(`/index.php?option=com_content&view=article&id=${site.articles.other}&catid=${site.categories.Other}`);
+      cy.get('.page-header').should('contain.text', 'Other article [test]');
+      cy.get(editLinkOf(site.articles.other)).should('exist');
+    });
+
+    it('stays when Replace the Edit Link is off', () => {
+      cy.siteState('params', JSON.stringify({ replace_edit_link: '0' }));
+      cy.loginToSite('publisher');
+      cy.visit(articleUrl(site.articles.main));
+      cy.get(editLinkOf(site.articles.main)).should('exist');
+      cy.siteState('params', JSON.stringify({ replace_edit_link: '1' }));
+    });
+
+    it('the author gets the Revise button without any template override', () => {
+      cy.loginToSite('author');
+      cy.visit(articleUrl(site.articles.main));
+      cy.get('.plg-workflow-revision-start button').should('have.length', 1).and('contain.text', 'Revise');
+      cy.get(editLinkOf(site.articles.main)).should('not.exist');
+    });
+  });
+
   describe('a revision, start to end', () => {
     it('the author starts a revision with the Revise button and gets the draft in the editor', () => {
       cy.loginToSite('author');
@@ -521,6 +559,62 @@ describe('Workflow - Revision', () => {
       cy.get('#system-message-container').should('contain.text', 'A revision of item');
       cy.siteState('revision', site.articles.other).should('not.eq', null);
       cy.siteState('params', JSON.stringify({ workflows_excluded: ['1'] }));
+    });
+  });
+
+  // Last: it starts a revision of the conflict article, which is done with by now.
+  describe('Revise Any Article on My articles', () => {
+    const search = (text) => {
+      cy.get('#plg-workflow-revision-q').clear().type(text);
+      cy.get('.plg-workflow-revision-search button[type="submit"]').click();
+    };
+
+    it('is not offered to an author who may only revise their own articles', () => {
+      cy.loginToSite('author2');
+      cy.visit(myArticlesUrl);
+      cy.get('.plg-workflow-revision-myarticles h1').should('contain.text', 'My Articles');
+      cy.get('.plg-workflow-revision-search').should('not.exist');
+    });
+
+    it('finds any published article of the workflow for an author in "May Revise Items of Others"', () => {
+      cy.siteState('params', JSON.stringify({ revise_others_groups: ['3'] }));
+      cy.loginToSite('author2');
+      cy.visit(myArticlesUrl);
+      // All test articles have it in their title (an earlier test renamed the one of author2).
+      search('[test]');
+
+      cy.get('.plg-workflow-revision-found').within(() => {
+        cy.get(`tr[data-id="${site.articles.conflict}"] button[type="submit"]`).should('contain.text', 'Revise');
+        cy.get(`tr[data-id="${site.articles.author2}"]`).should('exist');
+        // Its title matches, but it is not in a workflow of the plugin.
+        cy.get(`tr[data-id="${site.articles.other}"]`).should('not.exist');
+      });
+
+      // A wildcard is a character like any other.
+      search('%');
+      cy.get('.plg-workflow-revision-found').should('not.exist');
+      cy.get('.plg-workflow-revision-found-none').should('contain.text', '%');
+    });
+
+    it('starts the revision from the search, as the reviser', () => {
+      cy.loginToSite('author2');
+      cy.visit(myArticlesUrl);
+      search('Conflict');
+      cy.get(`.plg-workflow-revision-found tr[data-id="${site.articles.conflict}"] button[type="submit"]`).click();
+      cy.get('#jform_title').should('exist');
+
+      cy.siteState('revision', site.articles.conflict).then((revision) => {
+        expect(Number(revision.created_by)).to.eq(site.users.author2);
+      });
+
+      // Now the search offers to continue it.
+      cy.visit(myArticlesUrl);
+      search('Conflict');
+      cy.get(`.plg-workflow-revision-found tr[data-id="${site.articles.conflict}"] a`).should('contain.text', 'Continue');
+    });
+
+    after(() => {
+      cy.siteState('params', JSON.stringify({ revise_others_groups: [] }));
     });
   });
 });

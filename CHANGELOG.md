@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.3.0 (unreleased)
+
+- **A package**, `pkg_workflow_revision`, with Workflow - Revision and a new plugin
+  **Content - Revision**. A site with Workflow - Revision on its own gets the package as
+  its update; Content - Revision is then enabled with it.
+- **The Revise button without a template override**: Content - Revision shows it below
+  the title of an article. The article override of 1.2 is no longer needed.
+- **Replace the Edit Link** (on by default): no Edit link on the site for published
+  articles in the workflows of the plugin, in the article, category and featured views,
+  for everybody; they are changed through a revision. Drafts and articles not yet
+  published keep it.
+- **Revise Any Article** on My articles, for users in May Revise Items of Others and
+  Super Users: a search by title through all published articles they may revise.
+- README: how to let every author revise every article.
+
 ## 1.2.0 (2026-12-04)
 
 - **Revise Only in Language**: only articles in one language may be revised, for a site

@@ -63,6 +63,22 @@ final class RevisePolicyTest extends TestCase
         self::assertFalse($policy->mayRevise(self::SOMEBODY, [self::AUTHORS], self::AUTHOR));
     }
 
+    /**
+     * Who gets the search for any article on My articles.
+     */
+    public function testWhoRevisesOthers(): void
+    {
+        self::assertFalse((new RevisePolicy([], []))->revisesOthers([1, 2, self::AUTHORS, self::EDITORS]), 'nobody by default');
+        self::assertTrue((new RevisePolicy([], []))->revisesOthers([8], true), 'Super Users always');
+
+        // Author chosen: the authorised groups include the parent groups, so editors are in too.
+        $policy = new RevisePolicy([], [(string) self::AUTHORS]);
+
+        self::assertTrue($policy->revisesOthers([1, 2, self::AUTHORS]));
+        self::assertTrue($policy->revisesOthers([1, 2, self::AUTHORS, self::EDITORS]));
+        self::assertFalse($policy->revisesOthers([1, 2]), 'a registered user');
+    }
+
     public function testParameterValuesAreNormalised(): void
     {
         // One group as a string, junk, zero and negative IDs, duplicates.

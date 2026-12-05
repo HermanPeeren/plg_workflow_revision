@@ -70,8 +70,10 @@ use Yepr\Plugin\Workflow\Revision\Workflow\WorkflowFilterTrait;
  * On the frontend the plugin answers com_ajax requests (group workflow, plugin revision):
  * "start" (POST, with the form token) starts a revision of an article and opens the draft
  * in the frontend editor; "list" (GET) is a "My articles" page. The "Revise" button is
- * rendered on the event onWorkflowRevisionButton, which the article layout override in
- * overrides/ triggers (see docs/selecting-articles.md).
+ * rendered on the event onWorkflowRevisionButton, and the Edit link of a published article
+ * is taken away on onWorkflowRevisionPrepareItem: Content - Revision, in the same package,
+ * forwards both from the article views, where workflow plugins are not loaded (see
+ * docs/selecting-articles.md).
  */
 final class Revision extends CMSPlugin implements SubscriberInterface
 {
@@ -82,6 +84,11 @@ final class Revision extends CMSPlugin implements SubscriberInterface
 	 * The only context the frontend buttons are for.
 	 */
 	private const ARTICLE = 'com_content.article';
+
+	/**
+	 * At most this many articles are found by the search of My articles.
+	 */
+	private const SEARCH_RESULTS = 25;
 
 	/**
 	 * @var  boolean
@@ -117,6 +124,14 @@ final class Revision extends CMSPlugin implements SubscriberInterface
 	private array $languageBefore = [];
 
 	/**
+	 * The articles that already got their Revise button on this page: a site that still
+	 * has the article layout override of 1.2 next to Content - Revision gets it once.
+	 *
+	 * @var  array<int, true>
+	 */
+	private array $buttonShown = [];
+
+	/**
 	 * @param   array<string, mixed>  $config   The plugin's configuration
 	 * @param   RevisionService       $service  The database and file work
 	 */
@@ -143,6 +158,7 @@ final class Revision extends CMSPlugin implements SubscriberInterface
 			// original a "start revision" transition must not keep.
 			'onWorkflowAfterTransition'     => ['onWorkflowAfterTransition', Priority::MIN],
 			'onWorkflowRevisionButton'      => 'onWorkflowRevisionButton',
+			'onWorkflowRevisionPrepareItem' => 'onWorkflowRevisionPrepareItem',
 		];
 	}
 
@@ -439,9 +455,11 @@ final class Revision extends CMSPlugin implements SubscriberInterface
 			(string) ($item->language ?? '*')
 		);
 
-		if (!$options['decision']->showsButton()) {
+		if (!$options['decision']->showsButton() || isset($this->buttonShown[(int) $item->id])) {
 			return;
 		}
+
+		$this->buttonShown[(int) $item->id] = true;
 
 		$html = $this->render('button', [
 			'id'        => (int) $item->id,
@@ -453,6 +471,37 @@ final class Revision extends CMSPlugin implements SubscriberInterface
 		]);
 
 		$event->setArgument('html', (string) $event->getArgument('html', '') . $html);
+	}
+
+	/**
+	 * Take away the Edit link of a published article in a workflow of this plugin: it is
+	 * changed through a revision. For the page being shown only: the article's
+	 * "access-edit" is switched off in the params of the view, which decide whether the
+	 * Edit link is shown. The edit form checks the user's rights itself, so a draft, or an
+	 * article not yet published, is edited as before.
+	 *
+	 * Arguments: item (the article object of the view), params (its Registry).
+	 */
+	public function onWorkflowRevisionPrepareItem(Event $event): void
+	{
+		$item   = $event->getArgument('item');
+		$params = $event->getArgument('params');
+
+		if (
+			!(bool) $this->params->get('replace_edit_link', 1)
+			|| !\is_object($item)
+			|| !isset($item->id)
+			|| (int) ($item->state ?? 0) !== 1
+			|| !$params instanceof Registry
+			|| !$params->get('access-edit')
+			|| !$this->isSupported(self::ARTICLE)
+		) {
+			return;
+		}
+
+		if ($this->inWorkflowOfThisPlugin((int) $item->id)) {
+			$params->set('access-edit', false);
+		}
 	}
 
 	/**
@@ -920,7 +969,16 @@ final class Revision extends CMSPlugin implements SubscriberInterface
 		}
 
 		if (!$user instanceof User || $user->guest) {
-			return $this->render('myarticles', ['guest' => true, 'articles' => [], 'drafts' => [], 'startUrl' => '', 'returnUrl' => '']);
+			return $this->render('myarticles', [
+				'guest'         => true,
+				'articles'      => [],
+				'drafts'        => [],
+				'startUrl'      => '',
+				'returnUrl'     => '',
+				'reviseOthers'  => false,
+				'search'        => '',
+				'found'         => [],
+			]);
 		}
 
 		$self     = (string) Uri::getInstance();
@@ -952,13 +1010,111 @@ final class Revision extends CMSPlugin implements SubscriberInterface
 			];
 		}
 
+		// Who may revise articles of others can look for any article here.
+		$reviseOthers = $this->revisePolicy()->revisesOthers(
+			array_values(array_map('intval', $user->getAuthorisedGroups())),
+			(bool) $user->authorise('core.admin')
+		);
+		$search       = $reviseOthers ? trim(mb_substr($app->getInput()->getString('q', ''), 0, 100)) : '';
+		$found        = [];
+
+		if ($search !== '') {
+			foreach ($this->revisableArticles($search, $user) as $row) {
+				$option = $options->forItem(self::ARTICLE, (int) $row['id'], (int) $row['created_by'], $user, (string) $row['language']);
+
+				if (!$option['decision']->showsButton() && $option['decision'] !== StartDecision::InRevisionByOther) {
+					continue;
+				}
+
+				$found[] = [
+					'id'       => (int) $row['id'],
+					'title'    => (string) $row['title'],
+					'category' => (string) $row['category'],
+					'url'      => Route::_('index.php?option=com_content&view=article&id=' . (int) $row['id'] . '&catid=' . (int) $row['catid']),
+					'decision' => $option['decision'],
+					'editUrl'  => $option['copy'] > 0 ? $this->editUrl($option['copy'], $self) : '',
+				];
+
+				if (\count($found) >= self::SEARCH_RESULTS) {
+					break;
+				}
+			}
+		}
+
 		return $this->render('myarticles', [
-			'guest'     => false,
-			'articles'  => $articles,
-			'drafts'    => $drafts,
-			'startUrl'  => $this->ajaxUrl('raw'),
-			'returnUrl' => base64_encode($self),
+			'guest'        => false,
+			'articles'     => $articles,
+			'drafts'       => $drafts,
+			'startUrl'     => $this->ajaxUrl('raw'),
+			'returnUrl'    => base64_encode($self),
+			'reviseOthers' => $reviseOthers,
+			'search'       => $search,
+			'found'        => $found,
 		]);
+	}
+
+	/**
+	 * Published articles whose title contains the search text, in the workflows of this
+	 * plugin, that the user may see (the article's access level and its category's), in
+	 * the language that is revised; by title. Who may revise which is decided per article
+	 * afterwards.
+	 *
+	 * @return  list<array<string, mixed>>
+	 */
+	private function revisableArticles(string $search, User $user): array
+	{
+		$db         = $this->getDatabase();
+		$context    = self::ARTICLE;
+		$like       = '%' . addcslashes($search, '%_\\') . '%';
+		$viewLevels = array_values(array_unique(array_map('intval', $user->getAuthorisedViewLevels())));
+		$query      = $db->createQuery()
+			->select($db->quoteName(['a.id', 'a.title', 'a.catid', 'a.language', 'a.created_by']))
+			->select($db->quoteName('c.title', 'category'))
+			->from($db->quoteName('#__content', 'a'))
+			->join('INNER', $db->quoteName('#__categories', 'c'), $db->quoteName('c.id') . ' = ' . $db->quoteName('a.catid'))
+			->join(
+				'INNER',
+				$db->quoteName('#__workflow_associations', 'w'),
+				$db->quoteName('w.item_id') . ' = ' . $db->quoteName('a.id') . ' AND ' . $db->quoteName('w.extension') . ' = :context'
+			)
+			->join('INNER', $db->quoteName('#__workflow_stages', 's'), $db->quoteName('s.id') . ' = ' . $db->quoteName('w.stage_id'))
+			->where($db->quoteName('a.state') . ' = 1')
+			->where($db->quoteName('c.published') . ' = 1')
+			->where($db->quoteName('a.title') . ' LIKE :search')
+			->whereIn($db->quoteName('a.access'), $viewLevels ?: [0])
+			->whereIn($db->quoteName('c.access'), $viewLevels ?: [0])
+			->order($db->quoteName('a.title'))
+			->setLimit(self::SEARCH_RESULTS * 4)
+			->bind(':context', $context)
+			->bind(':search', $like);
+
+		$filter = $this->getWorkflowFilter();
+
+		if ($filter->included() !== []) {
+			$query->whereIn($db->quoteName('s.workflow_id'), $filter->included());
+		}
+
+		if ($filter->excluded() !== []) {
+			$query->whereNotIn($db->quoteName('s.workflow_id'), $filter->excluded());
+		}
+
+		$language = $this->languagePolicy()->language();
+
+		if ($language !== null) {
+			$query->whereIn($db->quoteName('a.language'), [$language, '*', ''], ParameterType::STRING);
+		}
+
+		return array_values($db->setQuery($query)->loadAssocList());
+	}
+
+	/**
+	 * Is this article in a workflow this plugin works in?
+	 */
+	private function inWorkflowOfThisPlugin(int $articleId): bool
+	{
+		$place = $this->startOptions()->placeOf(self::ARTICLE, $articleId);
+
+		return $place !== null && $this->getWorkflowFilter()->allows($place['workflow']);
 	}
 
 	/**

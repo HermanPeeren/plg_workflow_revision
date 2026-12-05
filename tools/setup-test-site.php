@@ -20,9 +20,10 @@
  *   the plugin excludes;
  * - users author and author2 (Author) and publisher (Publisher), with the password
  *   "testPassword" of the git-ignored cypress.env.json;
- * - System - Restricted FS jailing Authors; the plugin enabled with its categories;
+ * - System - Restricted FS jailing Authors; Workflow - Revision enabled with its
+ *   categories, and Content - Revision enabled (the Revise button, no Edit link);
  * - a tag and a custom field, and test articles with images;
- * - the article layout override of overrides/ in Cassiopeia.
+ * - no article layout override of 1.2 in Cassiopeia: Content - Revision replaced it.
  *
  * Prints the IDs as JSON for the specs. Only for a development site: it writes to the
  * database directly.
@@ -286,6 +287,7 @@ $pluginParams = (new Registry([
     'lock_original'               => '1',
     'on_conflict'                 => 'confirm',
     'copy_restricted_images'      => '1',
+    'replace_edit_link'           => '1',
 ]))->toString();
 
 $query = $db->createQuery()
@@ -297,6 +299,9 @@ $query = $db->createQuery()
     ->where($db->quoteName('element') . " = 'revision'")
     ->bind(':params', $pluginParams, ParameterType::STRING);
 $db->setQuery($query)->execute();
+
+// Content - Revision: the Revise button and no Edit link on the article pages.
+$execute("UPDATE {$p}extensions SET enabled = 1 WHERE type = 'plugin' AND folder = 'content' AND element = 'revision'");
 
 // A tag and a custom field.
 $tagId = $find('#__tags', 'revision-tag-test', [], 'alias');
@@ -411,14 +416,13 @@ $insertRow('#__contentitem_tag_map', [
 ]);
 $insertRow('#__fields_values', ['field_id' => $fieldId, 'item_id' => (string) $articles['main'], 'value' => 'original note']);
 
-// The article layout override with the "Revise" button.
-$override = $site . '/templates/cassiopeia/html/com_content/article';
+// The article layout override of 1.2 is replaced by Content - Revision: take it away, so
+// the specs see what a site without it sees.
+$override = $site . '/templates/cassiopeia/html/com_content/article/default.php';
 
-if (!is_dir($override)) {
-    mkdir($override, 0755, true);
+if (is_file($override) && str_contains((string) file_get_contents($override), 'onWorkflowRevisionButton')) {
+    unlink($override);
 }
-
-copy($repository . '/overrides/html/com_content/article/default.php', $override . '/default.php');
 
 echo json_encode([
     'workflow'    => $workflowId,

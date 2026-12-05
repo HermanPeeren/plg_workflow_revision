@@ -1,14 +1,15 @@
 <?php
 
 /**
- * Assembles the installable plugin package.
+ * Assembles the installable package.
  *
  *   php build/build.php   -> build/<manifest name>-<version>.zip
  *
  * The repository already mirrors the installed layout, so this zips `src/`:
- * the manifest and install script at the root, the plugin under
- * plugins/<group>/<element>/, where the manifest's folder= points, and the
- * media files under media/<extension>/.
+ * the package manifest, its install script and language file at the root,
+ * and each plugin as a folder plugins/<group>/<element>/ with its own
+ * manifest, which the package manifest lists (Joomla installs a package's
+ * parts from folders as well as from zips).
  */
 
 declare(strict_types=1);

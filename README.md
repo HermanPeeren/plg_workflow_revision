@@ -98,15 +98,39 @@ instance "Discard revision"). The original stays as it is.
 
 ## How an author starts one
 
-Two prototypes, see [docs/selecting-articles.md](docs/selecting-articles.md):
+Two ways, see [docs/selecting-articles.md](docs/selecting-articles.md):
 
-- a **Revise** button above the article on the site (needs the article layout override in
-  `overrides/html/com_content/article/default.php`), which starts the revision and opens
-  the draft in the frontend editor; when the revision exists, it becomes *Continue your
-  revision*;
+- a **Revise** button below the title of an article on the site, which starts the
+  revision and opens the draft in the frontend editor; when the revision exists, it
+  becomes *Continue your revision*. The plugin **Content - Revision**, which comes in the
+  package, puts it there; no template override is needed;
 - a **My articles** page: `index.php?option=com_ajax&group=workflow&plugin=revision&format=html&task=list`
   (link it from a menu item of type *System Links → URL*), listing the user's drafts and
-  their published articles with a Revise button.
+  their published articles with a Revise button. Users in **May Revise Items of Others**
+  (and Super Users) also get **Revise Any Article** there: a search by title through
+  all published articles they may revise, each with its Revise button.
+
+## The Edit link goes
+
+In the workflows of the plugin a published article is changed through a revision, so
+**Replace the Edit Link** (on by default) takes away its Edit link on the site, in the
+article, category and featured views, for everybody, Super Users too; the Revise button
+takes its place for whoever may revise it. Drafts and articles that are not yet published
+keep their Edit link. This hides the link only: who may edit the article can still do so
+in the administrator.
+
+## Letting every author revise every article
+
+As on a documentation site where everybody may improve any page:
+
+1. **May Revise Items of Others**: *Author* (Editors and Publishers count with it, as
+   child groups; add Manager or Administrator if they should too);
+2. the *Start revision* transition (Revision action *draft*): executable by Authors
+   (*Execute Transition* in its permissions);
+3. the *Submit revision* transition: executable by Authors; the approving transition by
+   Editors or Publishers;
+4. the Revision Draft category: Authors may *Edit Own* there, so they can edit the drafts
+   they make.
 
 ## Images and Restricted FS
 
@@ -137,9 +161,12 @@ plugin only works in workflows of components that have categories.
 ## Installing
 
 Download the zip of the latest [release](https://github.com/HermanPeeren/plg_workflow_revision/releases)
-and install it in System → Install → Extensions.
+(`pkg_workflow_revision-<version>.zip`) and install it in System → Install → Extensions.
+It installs the package with the plugins Workflow - Revision and Content - Revision. A
+site with Workflow - Revision 1.2.0 or older on its own gets the package as its update;
+Content - Revision is then enabled with it.
 
-The plugin is installed **disabled**. First:
+On a new site both plugins are installed **disabled**. First:
 
 1. create the categories **Revision Draft** (and optionally **Revision Review**), not
    accessible to visitors, in the workflow's category tree;
@@ -147,7 +174,10 @@ The plugin is installed **disabled**. First:
 3. in the workflow: a stage for the draft (and one for review), and transitions with the
    Revision action: *draft* from Published to the draft stage (executable by authors),
    *review*, and *approved* back to Published (executable by publishers);
-4. for the Revise button: copy the article override into your template.
+4. enable Workflow - Revision and Content - Revision. A template override of the article
+   layout from 1.2 (`templates/<template>/html/com_content/article/default.php` with
+   `onWorkflowRevisionButton`) is no longer needed; remove it (if it stays, the button is
+   still shown once).
 
 Then enable the plugin.
 

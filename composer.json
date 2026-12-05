@@ -22,6 +22,7 @@
     "autoload-dev": {
         "psr-4": {
             "Yepr\\Plugin\\Workflow\\Revision\\": "src/plugins/workflow/revision/src/",
+            "Yepr\\Plugin\\Content\\Revision\\": "src/plugins/content/revision/src/",
             "Yepr\\Plugin\\Workflow\\Revision\\Tests\\": "tests/"
         }
     },
