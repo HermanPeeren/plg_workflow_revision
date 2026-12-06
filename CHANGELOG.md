@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.3.1 (unreleased)
+## 1.3.1 (2026-12-06)
 
 - The Revise link is where core's Edit link was: at the right of the article, with the
   edit icon before its label, instead of a button on a line of its own.
