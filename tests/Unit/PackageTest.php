@@ -160,7 +160,7 @@ final class PackageTest extends TestCase
     public function testOnlyThePackageHasAnUpdateServer(): void
     {
         self::assertSame(
-            'https://raw.githubusercontent.com/HermanPeeren/' . Package::REPOSITORY . '/main/updates.xml',
+            'https://raw.githubusercontent.com/HermanPeeren/' . Package::REPOSITORY . '/main/updates-package.xml',
             (string) Package::manifest()->updateservers->server
         );
 
@@ -170,45 +170,66 @@ final class PackageTest extends TestCase
     }
 
     /**
-     * The package, and, for sites that installed Workflow - Revision on its own (up to
-     * 1.2.0), the plugin: its update installs the package zip.
+     * @return  list<\SimpleXMLElement>
      */
-    public function testTheUpdatesXmlKnowsTheManifestVersionOrAnOlderOne(): void
+    private static function updatesIn(string $file): array
     {
-        $file = Package::root() . '/updates.xml';
+        $path = Package::root() . '/' . $file;
 
-        self::assertFileExists($file);
+        self::assertFileExists($path);
 
-        $updates = simplexml_load_file($file);
+        $updates = simplexml_load_file($path);
 
         self::assertNotFalse($updates);
 
-        $version = (string) Package::manifest()->version;
-        $kinds   = [];
+        $list = [];
 
         foreach ($updates->update as $update) {
-            $kind = (string) $update->type . ':' . $update->element . ':' . $update->folder;
-
-            self::assertContains($kind, ['package:' . Package::name() . ':', 'plugin:revision:workflow'], $kind);
             self::assertLessThanOrEqual(
                 0,
-                version_compare((string) $update->version, $version),
-                'updates.xml announces a version newer than the manifest'
+                version_compare((string) $update->version, (string) Package::manifest()->version),
+                $file . ' announces a version newer than the manifest'
             );
             self::assertStringStartsWith(
                 'https://github.com/HermanPeeren/' . Package::REPOSITORY . '/releases/download/v' . $update->version . '/',
                 (string) $update->downloads->downloadurl
             );
+            $list[] = $update;
+        }
 
-            if ((string) $update->version === $version) {
-                $kinds[] = $kind;
+        return $list;
+    }
+
+    /**
+     * The package's update server only announces the package.
+     */
+    public function testTheUpdatesPackageXmlOnlyKnowsThePackage(): void
+    {
+        foreach (self::updatesIn('updates-package.xml') as $update) {
+            self::assertSame('package', (string) $update->type);
+            self::assertSame(Package::name(), (string) $update->element);
+            self::assertStringEndsWith('/' . Package::name() . '-' . $update->version . '.zip', (string) $update->downloads->downloadurl);
+        }
+    }
+
+    /**
+     * The update server of the plugin on its own (up to 1.2.0) announces the plugin, and
+     * at most once the package zip: the bridge into the package. More would offer sites
+     * with the package every release twice.
+     */
+    public function testTheUpdatesXmlBridgesOnceIntoThePackage(): void
+    {
+        $bridges = 0;
+
+        foreach (self::updatesIn('updates.xml') as $update) {
+            self::assertSame('plugin:revision:workflow', $update->type . ':' . $update->element . ':' . $update->folder);
+
+            if (str_contains((string) $update->downloads->downloadurl, '/' . Package::name() . '-')) {
+                $bridges++;
             }
         }
 
-        if ($kinds !== []) {
-            sort($kinds);
-            self::assertSame(['package:' . Package::name() . ':', 'plugin:revision:workflow'], $kinds);
-        }
+        self::assertLessThanOrEqual(1, $bridges);
     }
 
     public function testThePackageLanguageFileIsThere(): void

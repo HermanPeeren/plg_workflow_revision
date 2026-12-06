@@ -8,7 +8,7 @@ This review is a **release step**: before a version is tagged, go through the ch
 the end. The rules that can be checked automatically are tested on every run in
 `tests/Unit/SecurityTest.php` (part of `composer test`, so of CI).
 
-Last full review: 1.2.0, 2026-12-03.
+Last full review: 1.3.0, 2026-12-06.
 
 ## What is input here
 
@@ -41,7 +41,7 @@ Last full review: 1.2.0, 2026-12-03.
 | `task=start`: method, token | POST only, `Session::checkToken('post')`, logged in | `Revision::startAndGetTarget()` |
 | `task=start`: article ID | Integer; the article must exist, be in a supported, included workflow, in a stage with a *draft* transition the user may execute, and the user must pass RevisePolicy and LanguagePolicy; then Joomla's `Workflow::executeTransition()` checks the transition again | `StartOptions::forItem()`, `RevisePolicy`, `LanguagePolicy` |
 | `task=start`: return URL | Base64, decoded and only used when `Uri::isInternal()` | `Revision::returnUrl()` |
-| `task=list`: search `q` | Only read for a user in May Revise Items of Others or a Super User; `getString`, cut to 100 characters; `%`, `_` and `\` escaped for LIKE and the value bound; shown escaped | `Revision::myArticles()`, `Revision::revisableArticles()`, `tmpl/myarticles.php` |
+| `task=list`: search `q` | Only read for a user in May Revise Items of Others or a Super User; `getString`, cut to 100 characters, lower-cased and compared with `LOWER(title)`; `%`, `_` and `\` escaped for LIKE and the value bound; shown escaped | `Revision::myArticles()`, `Revision::revisableArticles()`, `tmpl/myarticles.php` |
 | Replace the Edit Link | `filter="integer"`; read as a boolean, default on | `revision.xml`, `Revision::onWorkflowRevisionPrepareItem()` |
 | Paths in the item's content | Only relative paths under the local filesystem's folders, or URLs of the site itself; `..`, backslashes, NUL, other hosts and schemes ignored; on disk again checked with `realpath()` to stay below the site root; nothing is overwritten | `MediaPaths`, `LocalFileStore` |
 
@@ -118,7 +118,7 @@ No `eval`, `exec`, `unserialize` etc. (checked by `SecurityTest`).
 - Starting a revision needs the transition permission and RevisePolicy (author, or groups);
   Joomla checks the transition again when it runs it. A reviser of others' items must
   also be allowed to see the item: its access level and its category's (Super Users
-  excepted).
+  excepted), and, unless they may edit or publish it, its publishing dates.
 - Editing the draft needs the normal edit rights in the Revision Draft category; the
   draft gets its own asset, so the original's permissions are not copied to it. Once in
   review, the reviser cannot save it (`onContentBeforeSave`), whatever the category's
@@ -133,9 +133,10 @@ No `eval`, `exec`, `unserialize` etc. (checked by `SecurityTest`).
 - My articles lists the logged-in user's own articles and drafts. Its search for any
   article is only there for users in May Revise Items of Others and Super Users, and only
   finds published articles in published categories whose access level and category
-  access level are the user's, in the workflows of the plugin and the language that is
+  access level are the user's, within their publishing dates (unless the user may edit or
+  publish articles, as in core), in the workflows of the plugin and the language that is
   revised; whether each may be revised is then decided as for the Revise button, and
-  starting one is checked again by `task=start`.
+  starting one is checked again by `task=start`, which checks the dates too.
 - Replace the Edit Link only hides a link (the article's `access-edit` for the page being
   shown); it grants nothing and takes no right away. Content - Revision only forwards
   events and does nothing when Workflow - Revision is disabled.
@@ -189,6 +190,17 @@ No `eval`, `exec`, `unserialize` etc. (checked by `SecurityTest`).
   language is taken from before the save, so changing it with the transition does not
   pass; clearer messages; a CLI guard on the Cypress state tool. Documented: the
   transition is still offered in the administrator; a deleted content language.
+
+- 1.3.0 (2026-12-06): the package, Content - Revision, Replace the Edit Link and the
+  search on My articles. An independent code review against Joomla 6.2.2 (the article,
+  category and featured views, PackageAdapter, the Updater, PluginHelper) and a walk
+  through the manual's Security section. No high findings. Fixed: the search, and the
+  check when a revision of someone else's article starts, now respect Start and Finish
+  Publishing, as core does for users who may not edit or publish (medium: a scheduled
+  article could be found and copied before its date); the package has its own update
+  file, so no site is offered a release twice; the search is case-insensitive on
+  PostgreSQL too; it says when not all matches are shown. Documented: extra queries per
+  article on category pages for users who may edit.
 
 ## Release checklist
 

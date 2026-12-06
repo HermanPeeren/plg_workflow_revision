@@ -1,10 +1,12 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-	The update server of the package pkg_workflow_revision (and, for sites that installed
-	the plugin Workflow - Revision on its own up to 1.2.0, of that plugin), read by Joomla from
+	The update server of the plugin Workflow - Revision up to 1.2.0, when it was installed
+	on its own, read by Joomla from
 	https://raw.githubusercontent.com/HermanPeeren/plg_workflow_revision/main/updates.xml
 
-	The release workflow adds an <update> for every release (tools/add-update.php).
+	Since 1.3.0 the plugin is part of the package pkg_workflow_revision, whose update server
+	is updates-package.xml. The release of 1.3.0 adds one more entry here: the plugin, with
+	the package zip, so these sites update into the package. Later releases add nothing.
 -->
 <updates>
   <update>

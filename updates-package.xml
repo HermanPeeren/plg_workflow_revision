@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+	The update server of the package pkg_workflow_revision, read by Joomla from
+	https://raw.githubusercontent.com/HermanPeeren/plg_workflow_revision/main/updates-package.xml
+
+	The release workflow adds an <update> for every release (tools/add-update.php).
+-->
+<updates/>

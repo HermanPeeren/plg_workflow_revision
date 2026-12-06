@@ -15,6 +15,7 @@ use Joomla\CMS\Application\CMSWebApplicationInterface;
 use Joomla\CMS\Categories\CategoryServiceInterface;
 use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Document\HtmlDocument;
+use Joomla\CMS\Factory;
 use Joomla\CMS\Event\Model\AfterChangeStateEvent;
 use Joomla\CMS\Event\Model\AfterDeleteEvent;
 use Joomla\CMS\Event\Model\BeforeChangeStateEvent;
@@ -89,6 +90,12 @@ final class Revision extends CMSPlugin implements SubscriberInterface
 	 * At most this many articles are found by the search of My articles.
 	 */
 	private const SEARCH_RESULTS = 25;
+
+	/**
+	 * At most this many articles are read for the search; those that cannot be revised
+	 * are left out afterwards.
+	 */
+	private const SEARCH_ROWS = 100;
 
 	/**
 	 * @var  boolean
@@ -619,10 +626,18 @@ final class Revision extends CMSPlugin implements SubscriberInterface
 			return true;
 		}
 
-		// The reviser gets a full copy: only of an item they may see.
+		// The reviser gets a full copy: only of an item they may see. Like core, the
+		// publishing dates count for who may neither edit nor publish it.
+		$asset = $context . '.' . $pk;
+
 		if (
 			!$user->authorise('core.admin')
-			&& !$this->service->isViewable($context, $pk, array_values(array_map('intval', $user->getAuthorisedViewLevels())))
+			&& !$this->service->isViewable(
+				$context,
+				$pk,
+				array_values(array_map('intval', $user->getAuthorisedViewLevels())),
+				!$user->authorise('core.edit.state', $asset) && !$user->authorise('core.edit', $asset)
+			)
 		) {
 			return $this->refuse('PLG_WORKFLOW_REVISION_MESSAGE_MAY_NOT_REVISE', $pk);
 		}
@@ -978,6 +993,7 @@ final class Revision extends CMSPlugin implements SubscriberInterface
 				'reviseOthers'  => false,
 				'search'        => '',
 				'found'         => [],
+				'more'          => false,
 			]);
 		}
 
@@ -1017,9 +1033,15 @@ final class Revision extends CMSPlugin implements SubscriberInterface
 		);
 		$search       = $reviseOthers ? trim(mb_substr($app->getInput()->getString('q', ''), 0, 100)) : '';
 		$found        = [];
+		$more         = false;
 
 		if ($search !== '') {
-			foreach ($this->revisableArticles($search, $user) as $row) {
+			$rows = $this->revisableArticles($search, $user);
+
+			// The query stopped at its limit: there may be more than are shown.
+			$more = \count($rows) >= self::SEARCH_ROWS;
+
+			foreach ($rows as $row) {
 				$option = $options->forItem(self::ARTICLE, (int) $row['id'], (int) $row['created_by'], $user, (string) $row['language']);
 
 				if (!$option['decision']->showsButton() && $option['decision'] !== StartDecision::InRevisionByOther) {
@@ -1036,6 +1058,7 @@ final class Revision extends CMSPlugin implements SubscriberInterface
 				];
 
 				if (\count($found) >= self::SEARCH_RESULTS) {
+					$more = true;
 					break;
 				}
 			}
@@ -1050,6 +1073,7 @@ final class Revision extends CMSPlugin implements SubscriberInterface
 			'reviseOthers' => $reviseOthers,
 			'search'       => $search,
 			'found'        => $found,
+			'more'         => $more,
 		]);
 	}
 
@@ -1065,7 +1089,7 @@ final class Revision extends CMSPlugin implements SubscriberInterface
 	{
 		$db         = $this->getDatabase();
 		$context    = self::ARTICLE;
-		$like       = '%' . addcslashes($search, '%_\\') . '%';
+		$like       = '%' . addcslashes(mb_strtolower($search), '%_\\') . '%';
 		$viewLevels = array_values(array_unique(array_map('intval', $user->getAuthorisedViewLevels())));
 		$query      = $db->createQuery()
 			->select($db->quoteName(['a.id', 'a.title', 'a.catid', 'a.language', 'a.created_by']))
@@ -1080,13 +1104,24 @@ final class Revision extends CMSPlugin implements SubscriberInterface
 			->join('INNER', $db->quoteName('#__workflow_stages', 's'), $db->quoteName('s.id') . ' = ' . $db->quoteName('w.stage_id'))
 			->where($db->quoteName('a.state') . ' = 1')
 			->where($db->quoteName('c.published') . ' = 1')
-			->where($db->quoteName('a.title') . ' LIKE :search')
+			// LOWER(): PostgreSQL's LIKE is case-sensitive, MySQL's (with Joomla's collation) is not.
+			->where('LOWER(' . $db->quoteName('a.title') . ') LIKE :search')
 			->whereIn($db->quoteName('a.access'), $viewLevels ?: [0])
 			->whereIn($db->quoteName('c.access'), $viewLevels ?: [0])
 			->order($db->quoteName('a.title'))
-			->setLimit(self::SEARCH_RESULTS * 4)
+			->setLimit(self::SEARCH_ROWS)
 			->bind(':context', $context)
 			->bind(':search', $like);
+
+		// Like core: who may neither edit nor publish articles sees them only within their dates.
+		if (!$user->authorise('core.edit.state', 'com_content') && !$user->authorise('core.edit', 'com_content')) {
+			$now = Factory::getDate()->toSql();
+
+			$query->where('(' . $db->quoteName('a.publish_up') . ' IS NULL OR ' . $db->quoteName('a.publish_up') . ' <= :publishUp)')
+				->where('(' . $db->quoteName('a.publish_down') . ' IS NULL OR ' . $db->quoteName('a.publish_down') . ' >= :publishDown)')
+				->bind(':publishUp', $now)
+				->bind(':publishDown', $now);
+		}
 
 		$filter = $this->getWorkflowFilter();
 

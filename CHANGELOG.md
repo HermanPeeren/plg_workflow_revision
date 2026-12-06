@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.3.0 (unreleased)
+## 1.3.0 (2026-12-06)
 
 - **A package**, `pkg_workflow_revision`, with Workflow - Revision and a new plugin
   **Content - Revision**. A site with Workflow - Revision on its own gets the package as
@@ -13,6 +13,11 @@
   published keep it.
 - **Revise Any Article** on My articles, for users in May Revise Items of Others and
   Super Users: a search by title through all published articles they may revise.
+- Revising an article of someone else, and the search, respect Start and Finish
+  Publishing, as core does: who may neither edit nor publish articles cannot revise a
+  scheduled or expired one (security review).
+- The package has its own update server, `updates-package.xml`; `updates.xml` brings
+  sites with the plugin on its own into the package once.
 - README: how to let every author revise every article.
 
 ## 1.2.0 (2026-12-04)

@@ -327,12 +327,15 @@ final class RevisionService
 	}
 
 	/**
-	 * May this user see the item on the site: its access level is one of theirs and its
-	 * category is published? (A reviser gets a full copy of the item.)
+	 * May this user see the item on the site: its access level is one of theirs, its
+	 * category is published, and (unless $withinDates is false) it is within its publishing
+	 * dates? (A reviser gets a full copy of the item.)
 	 *
-	 * @param   list<int>  $viewLevels  The user's view levels
+	 * @param   list<int>  $viewLevels   The user's view levels
+	 * @param   bool       $withinDates  Check Start Publishing and Finish Publishing, as core
+	 *                                   does for users who may not edit or publish the item
 	 */
-	public function isViewable(string $context, int $id, array $viewLevels): bool
+	public function isViewable(string $context, int $id, array $viewLevels, bool $withinDates = true): bool
 	{
 		try {
 			$table = $this->loadTable($context, $id);
@@ -343,6 +346,10 @@ final class RevisionService
 		$access = $table->getColumnAlias('access');
 
 		if ($table->hasField($access) && !\in_array((int) $table->{$access}, $viewLevels, true)) {
+			return false;
+		}
+
+		if ($withinDates && !self::withinDates($table, Factory::getDate()->toSql())) {
 			return false;
 		}
 
@@ -365,6 +372,21 @@ final class RevisionService
 		return \is_array($category)
 			&& (int) ($category['published'] ?? 0) === 1
 			&& \in_array((int) ($category['access'] ?? 0), $viewLevels, true);
+	}
+
+	/**
+	 * Is the item within its publishing dates (an empty date: no limit)?
+	 *
+	 * @param   string  $now  UTC, Y-m-d H:i:s, as the dates are stored
+	 */
+	private static function withinDates(Table $table, string $now): bool
+	{
+		$up   = $table->getColumnAlias('publish_up');
+		$down = $table->getColumnAlias('publish_down');
+		$from = $table->hasField($up) ? (string) $table->{$up} : '';
+		$to   = $table->hasField($down) ? (string) $table->{$down} : '';
+
+		return ($from === '' || $from <= $now) && ($to === '' || $to >= $now);
 	}
 
 	/**

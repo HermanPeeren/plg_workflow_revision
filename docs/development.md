@@ -147,14 +147,14 @@ It prints the IDs as JSON.
 
 | Command | What it does |
 |---|---|
-| `composer test` | PHPUnit (264 tests), including `PackageTest` and `SecurityTest` |
+| `composer test` | PHPUnit (265 tests), including `PackageTest` and `SecurityTest` |
 | `composer analyse` | PHPStan, level 8 with deprecation rules, against the Joomla in `/joomla` |
 | `composer cs` | phpcs: PSR-12, with Joomla's tabs in `src/` |
 | `composer cs-fix` | php-cs-fixer on tests, build and tools |
 | `composer audit` | known vulnerabilities in the dependencies |
 | `composer build` | the package zip in `build/` |
 | `composer install-local` | build, then install into `/joomla` through Joomla's CLI |
-| `npx cypress run` | the Cypress specs (32, about two minutes); copy `cypress.env.json.dist` to `cypress.env.json` first |
+| `npx cypress run` | the Cypress specs (33, about two minutes); copy `cypress.env.json.dist` to `cypress.env.json` first |
 
 CI runs test, analyse, cs, audit and build on every push. Cypress needs the development
 site, so it is run by hand.
@@ -164,9 +164,12 @@ site, so it is run by hand.
 1. Bump `<version>` in `src/pkg_workflow_revision.xml` and in the manifests of both
    plugins (`PackageTest` checks they are the same), add an empty schema update
    `sql/updates/*/<version>.sql` when the table does not change, and add the version to
-   `CHANGELOG.md`. The release adds the package and the plugin to `updates.xml`, both with
-   the package zip: a site with the plugin on its own (up to 1.2.0) updates into the
-   package.
+   `CHANGELOG.md`. The release adds the package to `updates-package.xml` (the package's
+   update server). `updates.xml`, the update server of the plugin on its own up to 1.2.0,
+   gets one entry only, with the first package release: the plugin with the package zip,
+   so those sites update into the package. Two files, because Joomla matches an entry to
+   any installed extension of that type and element: one file with both would offer every
+   release twice.
 2. Go through the checklist in [security-review.md](security-review.md) and set its "Last
    full review" line to the new version.
 3. Run the Cypress specs on the development site.
@@ -198,6 +201,11 @@ site, so it is run by hand.
   control: who may edit a published article can still open its edit form by its URL, or
   in the administrator.
 - **The Revise button** is on the article page only, not in category and featured lists.
+- **Queries for the Edit link.** For a user who may edit, each published article on a
+  category or featured page costs a query or two (is it in a workflow of the plugin?).
+  For other users there are none.
+- **The search** reads at most 100 matching articles, by title, and shows at most 25 that
+  may be revised; it then says so.
 - **Self-approval.** A user who may run both the start and the approving transition can
   approve their own revision. Give the approving transition to other groups than the
   revisers if a second pair of eyes is required.

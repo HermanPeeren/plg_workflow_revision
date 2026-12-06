@@ -14,7 +14,7 @@
  *
  * @var  array{guest: bool, articles: list<array<string, mixed>>, drafts: list<array<string, mixed>>,
  *             startUrl: string, returnUrl: string, reviseOthers: bool, search: string,
- *             found: list<array<string, mixed>>}  $displayData
+ *             found: list<array<string, mixed>>, more: bool}  $displayData
  */
 
 \defined('_JEXEC') or die;
@@ -106,6 +106,10 @@ $articleTable = static function (array $rows, string $class) use ($displayData, 
 					<?php echo Text::sprintf('PLG_WORKFLOW_REVISION_MY_ARTICLES_SEARCH_NONE', $e($displayData['search'])); ?></p>
 			<?php elseif ($displayData['found'] !== []) : ?>
 				<?php $articleTable($displayData['found'], 'plg-workflow-revision-found'); ?>
+				<?php if ($displayData['more']) : ?>
+					<p class="text-muted plg-workflow-revision-found-more">
+						<?php echo Text::_('PLG_WORKFLOW_REVISION_MY_ARTICLES_SEARCH_MORE'); ?></p>
+				<?php endif; ?>
 			<?php endif; ?>
 		<?php endif; ?>
 

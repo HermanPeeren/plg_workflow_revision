@@ -25,6 +25,6 @@
 	</languages>
 
 	<updateservers>
-		<server type="extension" priority="1" name="Workflow - Revision">https://raw.githubusercontent.com/HermanPeeren/plg_workflow_revision/main/updates.xml</server>
+		<server type="extension" priority="1" name="Workflow - Revision">https://raw.githubusercontent.com/HermanPeeren/plg_workflow_revision/main/updates-package.xml</server>
 	</updateservers>
 </extension>

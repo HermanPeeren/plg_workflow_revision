@@ -1,7 +1,7 @@
 name: Release
 
 # Pushing a tag v<version> is the whole release procedure: the checks run, the
-# package is built and attached to a GitHub release, and updates.xml on main gets
+# package is built and attached to a GitHub release, and the update files on main get
 # the new version, so sites with the package (or the plugin on its own, up to 1.2.0)
 # see the update.
 on:
@@ -148,7 +148,7 @@ jobs:
             --title "$NAME $GITHUB_REF_NAME" \
             --generate-notes
 
-      # Joomla reads updates.xml from main (see <updateservers> in the manifest).
+      # Joomla reads updates-package.xml (and, for the plugin up to 1.2.0, updates.xml) from main.
       - name: Announce the release on the update server
         run: |
           NAME=$(php -r 'echo trim((string) simplexml_load_file(glob("src/*.xml")[0])->name);')
@@ -158,6 +158,6 @@ jobs:
           php tools/add-update.php /tmp/${NAME}-${GITHUB_REF_NAME#v}.zip
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add updates.xml
-          git commit -m "updates.xml: ${GITHUB_REF_NAME}"
+          git add updates.xml updates-package.xml
+          git commit -m "Update servers: ${GITHUB_REF_NAME}"
           git push origin main

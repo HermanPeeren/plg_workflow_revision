@@ -590,10 +590,31 @@ describe('Workflow - Revision', () => {
         cy.get(`tr[data-id="${site.articles.other}"]`).should('not.exist');
       });
 
+      // Not case-sensitive.
+      search('CONFLICT ARTICLE');
+      cy.get(`.plg-workflow-revision-found tr[data-id="${site.articles.conflict}"]`).should('exist');
+
       // A wildcard is a character like any other.
       search('%');
       cy.get('.plg-workflow-revision-found').should('not.exist');
       cy.get('.plg-workflow-revision-found-none').should('contain.text', '%');
+    });
+
+    it('does not find an article before its Start Publishing, nor start its revision by posting', () => {
+      cy.siteState('publishup', `${site.articles.conflict},7`);
+      cy.loginToSite('author2');
+      cy.visit(myArticlesUrl);
+      search('Conflict');
+      cy.get('.plg-workflow-revision-found-none').should('exist');
+
+      // A forged start with the ID of the scheduled article, from the Revise button of their own.
+      cy.visit(articleUrl(site.articles.author2));
+      cy.get('.plg-workflow-revision-start input[name="id"]').invoke('val', String(site.articles.conflict));
+      cy.get('.plg-workflow-revision-start button').click();
+      cy.get('#system-message-container').should('contain.text', 'You may not start a revision');
+      cy.siteState('revision', site.articles.conflict).should('eq', null);
+
+      cy.siteState('publishup', `${site.articles.conflict},-1`);
     });
 
     it('starts the revision from the search, as the reviser', () => {

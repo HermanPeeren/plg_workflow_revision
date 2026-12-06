@@ -11,6 +11,7 @@
  *   php tests/cypress/tools/state.php checkin <id>     check an article in (a user left its edit form open)
  *   php tests/cypress/tools/state.php params <json>    merge JSON into the plugin's params
  *   php tests/cypress/tools/state.php language <id>,<code>   set an article's language
+ *   php tests/cypress/tools/state.php publishup <id>,<days>  set an article's Start Publishing, days from now
  *   php tests/cypress/tools/state.php translations <code>    a stand-in Translator Feedback with this source language ('' removes it)
  */
 
@@ -109,6 +110,14 @@ switch ($what) {
         [$id, $level] = array_map('intval', explode(',', $arg) + [1 => 1]);
         $rows("UPDATE {$p}content SET access = ? WHERE id = ?", 'ii', $level, $id);
         echo json_encode(['id' => $id, 'access' => $level]) . "\n";
+        break;
+
+    case 'publishup':
+        // "<article id>,<days from now>": Start Publishing that many days away (negative: in the past)
+        [$id, $days] = array_map('intval', explode(',', $arg) + [1 => 0]);
+        $date        = gmdate('Y-m-d H:i:s', time() + $days * 86400);
+        $rows("UPDATE {$p}content SET publish_up = ? WHERE id = ?", 'si', $date, $id);
+        echo json_encode(['id' => $id, 'publish_up' => $date]) . "\n";
         break;
 
     case 'editown':
