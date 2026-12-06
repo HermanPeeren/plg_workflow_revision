@@ -29,7 +29,7 @@ once more and fires the plugin events as in the backend.
 
 ## A. A "Revise" button on the article
 
-Content - Revision, a content plugin in the same package, shows below the article's title
+Content - Revision, a content plugin in the same package, shows after the article's title
 (`onContentAfterTitle`):
 
 - **Revise**: a small POST form to

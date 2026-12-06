@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.1 (unreleased)
+
+- The Revise link is where core's Edit link was: at the right of the article, with the
+  edit icon before its label, instead of a button on a line of its own.
+
 ## 1.3.0 (2026-12-06)
 
 - **A package**, `pkg_workflow_revision`, with Workflow - Revision and a new plugin

@@ -100,7 +100,7 @@ instance "Discard revision"). The original stays as it is.
 
 Two ways, see [docs/selecting-articles.md](docs/selecting-articles.md):
 
-- a **Revise** button below the title of an article on the site, which starts the
+- a **Revise** link on an article on the site, at the right where the Edit link was, which starts the
   revision and opens the draft in the frontend editor; when the revision exists, it
   becomes *Continue your revision*. The plugin **Content - Revision**, which comes in the
   package, puts it there; no template override is needed;
