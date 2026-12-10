@@ -169,6 +169,24 @@ switch ($what) {
         echo $params . "\n";
         break;
 
+    case 'transitioncategory':
+        // "<transition id>,<category id>": Workflow - Category's category_id in the
+        // transition's options (0 takes it out). Says whether that plugin is enabled.
+        [$transitionId, $categoryId] = array_map('intval', explode(',', $arg . ',0'));
+        $options = json_decode((string) ($rows("SELECT options FROM {$p}workflow_transitions WHERE id = ?", 'i', $transitionId)[0]['options'] ?? '{}'), true);
+        $options = \is_array($options) ? $options : [];
+
+        if ($categoryId > 0) {
+            $options['category_id'] = $categoryId;
+        } else {
+            unset($options['category_id']);
+        }
+
+        $rows("UPDATE {$p}workflow_transitions SET options = ? WHERE id = ?", 'si', json_encode($options), $transitionId);
+        $enabled = (int) ($rows("SELECT enabled FROM {$p}extensions WHERE type = 'plugin' AND folder = 'workflow' AND element = 'category'")[0]['enabled'] ?? 0);
+        echo json_encode(['categoryPlugin' => $enabled === 1, 'options' => $options]) . "\n";
+        break;
+
     default:
         fwrite(STDERR, "Unknown: {$what}\n");
         exit(1);

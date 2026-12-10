@@ -298,6 +298,28 @@ final class RevisionService
 	}
 
 	/**
+	 * Put an item's category back, without events: only used to undo a move of the
+	 * original that a "start revision" transition should not make (Workflow - Category
+	 * moves the item of a transition with a category to that category; on a "start
+	 * revision" transition that would move the published original into Revision Draft).
+	 */
+	public function restoreCategory(string $context, int $id, int $categoryId): void
+	{
+		$table  = $this->createTable($context);
+		$column = $table->getColumnAlias('catid');
+
+		$db    = $this->db;
+		$query = $db->createQuery()
+			->update($db->quoteName($table->getTableName()))
+			->set($db->quoteName($column) . ' = :catid')
+			->where($db->quoteName($table->getKeyName()) . ' = :id')
+			->bind(':catid', $categoryId, ParameterType::INTEGER)
+			->bind(':id', $id, ParameterType::INTEGER);
+
+		$db->setQuery($query)->execute();
+	}
+
+	/**
 	 * An item's "featured", or null when the item type has none.
 	 */
 	public function featuredOf(string $context, int $id): ?int

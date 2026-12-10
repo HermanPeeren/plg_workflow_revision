@@ -173,7 +173,12 @@ On a new site both plugins are installed **disabled**. First:
 2. set them, the workflows and the other options in Plugins → Workflow - Revision;
 3. in the workflow: a stage for the draft (and one for review), and transitions with the
    Revision action: *draft* from Published to the draft stage (executable by authors),
-   *review*, and *approved* back to Published (executable by publishers);
+   *review*, and *approved* back to Published (executable by publishers). The draft
+   transition needs no category of [Workflow - Category](https://github.com/HermanPeeren/plg_workflow_category)
+   and no publishing action: the draft goes to the Revision Draft category of this plugin,
+   and the original keeps its category, state and featured (a category, state or featured
+   that such a transition sets on the original is put back, with a warning). The
+   *review* transition may have a category: it moves the draft;
 4. enable Workflow - Revision and Content - Revision. A template override of the article
    layout from 1.2 (`templates/<template>/html/com_content/article/default.php` with
    `onWorkflowRevisionButton`) is no longer needed; remove it (if it stays, the button is

@@ -8,7 +8,7 @@ This review is a **release step**: before a version is tagged, go through the ch
 the end. The rules that can be checked automatically are tested on every run in
 `tests/Unit/SecurityTest.php` (part of `composer test`, so of CI).
 
-Last full review: 1.3.1, 2026-12-06.
+Last full review: 1.3.2, 2026-12-10.
 
 ## What is input here
 
@@ -206,6 +206,15 @@ No `eval`, `exec`, `unserialize` etc. (checked by `SecurityTest`).
   (`tmpl/button.php`). Checked: every output is still escaped, a language string or an
   integer; starting a revision is still a POST with the form token, checked on the
   server as before. No findings.
+
+- 1.3.2 (2026-12-10): `HistoryData::rewrite()` decodes a version's JSON into objects
+  instead of arrays, so empty objects stay `{}`. Checked: the same columns are replaced,
+  the same values written with a bound query; input that is not a JSON object is still
+  left as it is. Starting a revision also remembers the original's category and puts it
+  back after the transition (`RevisionService::restoreCategory()`: an UPDATE with bound
+  integers, of the original only, only for a transition this plugin already allowed in
+  `checkStart()`). No new input; the Cypress helper `transitioncategory` is test-only. No
+  findings.
 
 ## Release checklist
 

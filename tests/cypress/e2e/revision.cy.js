@@ -325,6 +325,35 @@ describe('Workflow - Revision', () => {
               if (data.id !== undefined) {
                 expect(Number(data.id)).to.eq(site.articles.main);
               }
+              // Core's history screens fail on a top-level JSON array: an empty "tags" is {}.
+              Object.entries(data).forEach(([column, value]) => {
+                expect(Array.isArray(value), `${column} of version ${version.version_id}`).to.eq(false);
+              });
+            });
+
+            // Links with the site's path in front: from /administrator/ on, for cy.visit.
+            const fromAdministrator = (url) => url.substring(url.indexOf('/administrator/'));
+
+            // The history screens open every version, and compare an old one with a moved one.
+            const moved = draftVersions.map((v) => Number(v.version_id));
+            const old = Number(before[0].version_id);
+
+            // The history screen wants the form token, as the Versions button sends it.
+            cy.visit(`/administrator/index.php?option=com_content&task=article.edit&id=${site.articles.main}`);
+            cy.window().then((win) => win.Joomla.getOptions('csrf.token')).then((token) => {
+              cy.siteState('checkin', site.articles.main);
+              cy.visit(`/administrator/index.php?option=com_contenthistory&view=history&layout=modal&tmpl=component&item_id=com_content.article.${site.articles.main}&${token}=1`);
+            });
+            cy.get('[data-url*="view=compare"]').invoke('attr', 'data-url').then((compareUrl) => {
+              cy.get('a.save-date[data-url]').each(($link) => {
+                cy.visit(fromAdministrator($link.attr('data-url')), { failOnStatusCode: false });
+                cy.get('body').should('not.contain.text', 'str_starts_with').and('not.contain.text', 'must be of type');
+                cy.get('table').should('exist');
+              });
+
+              cy.visit(fromAdministrator(`${compareUrl}&id1=${old}&id2=${moved[0]}`), { failOnStatusCode: false });
+              cy.get('body').should('not.contain.text', 'str_starts_with').and('not.contain.text', 'must be of type');
+              cy.get('table').should('exist');
             });
           });
         });
@@ -397,6 +426,50 @@ describe('Workflow - Revision', () => {
         cy.siteState('article', copy).its('state').then((state) => expect(Number(state)).to.eq(-2));
         cy.siteState('article', site.articles.author2).its('state').then((state) => expect(Number(state)).to.eq(1));
       });
+    });
+  });
+
+  describe('a start transition with a category (Workflow - Category)', () => {
+    // Only where Workflow - Category is installed and enabled on the development site.
+    it('moves the draft there, but the original stays in its own category', function () {
+      const start = site.transitions['Start revision [test]'];
+
+      cy.siteState('transitioncategory', `${start},${site.categories.Draft}`).then((result) => {
+        if (!result.categoryPlugin) {
+          cy.siteState('transitioncategory', `${start},0`);
+          this.skip();
+        }
+      });
+
+      cy.siteState('article', site.articles.author2).its('catid').then((before) => {
+        cy.loginToSite('author2');
+        cy.visit(articleUrl(site.articles.author2));
+        cy.get('.plg-workflow-revision-start button').click();
+        cy.get('#jform_title').should('exist');
+
+        cy.siteState('article', site.articles.author2).then((original) => {
+          expect(Number(original.catid)).to.eq(Number(before));
+          expect(Number(original.state)).to.eq(1);
+        });
+
+        cy.siteState('revision', site.articles.author2).then((revision) => {
+          const copy = Number(revision.copy_id);
+
+          cy.siteState('article', copy).its('catid').then((catid) => expect(Number(catid)).to.eq(site.categories.Draft));
+
+          // End it again, for the tests below.
+          cy.siteState('checkin', copy);
+          cy.loginToAdmin();
+          cy.visit(`/administrator/index.php?option=com_content&task=article.edit&id=${copy}`);
+          cy.chooseOption('#jform_transition', site.transitions['Discard revision [test]']);
+          cy.submitTask('article.save');
+          cy.siteState('revision', site.articles.author2).should('eq', null);
+        });
+      });
+    });
+
+    after(() => {
+      cy.siteState('transitioncategory', `${site.transitions['Start revision [test]']},0`);
     });
   });
 

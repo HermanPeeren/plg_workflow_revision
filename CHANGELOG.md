@@ -1,5 +1,28 @@
 # Changelog
 
+## 1.3.2 (2026-12-10)
+
+- Fix: when the transition that starts a revision has a category of Workflow - Category,
+  that plugin moved the published original into it (on guide.joomla.org: the original
+  went to Revision Draft and stayed there after approval). The original now keeps its
+  category, as it keeps its state and featured: a move is put back, with a warning to
+  leave the category out of that transition. An original moved before this fix is put
+  back in its category by hand (Content > Articles, or an UPDATE of `#__content`); its
+  versions from the revision then still show the Revision Draft category.
+- Fix: the versions of a draft that approval moves to the original kept an empty tag list
+  (and any other empty object) as `[]` instead of `{}`. Joomla's version history then
+  failed on them with "str_starts_with(): Argument #1 ($haystack) must be of type string,
+  array given" when previewing or comparing such a version. To repair versions moved
+  before this fix, per revised article (its id, and the ids of the versions that came
+  from its draft; the versions with `"tags":[]` in their data):
+
+  ```sql
+  UPDATE `#__history`
+     SET `version_data` = REPLACE(`version_data`, '"tags":[]', '"tags":{}')
+   WHERE `item_id` = 'com_content.article.<id>'
+     AND `version_data` LIKE '%"tags":[]%';
+  ```
+
 ## 1.3.1 (2026-12-06)
 
 - The Revise link is where core's Edit link was: at the right of the article, with the

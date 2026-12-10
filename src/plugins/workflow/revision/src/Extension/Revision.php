@@ -105,7 +105,9 @@ final class Revision extends CMSPlugin implements SubscriberInterface
 	/**
 	 * What onWorkflowBeforeTransition found out per item, for onWorkflowAfterTransition.
 	 *
-	 * @var  array<string, array{stage: int, state: int|null, featured: int|null}>  "context:id" => the original's stage, state and featured
+	 * "context:id" => the original's stage, state, featured and category (0: none)
+	 *
+	 * @var  array<string, array{stage: int, state: int|null, featured: int|null, category: int}>
 	 */
 	private array $starting = [];
 
@@ -646,6 +648,7 @@ final class Revision extends CMSPlugin implements SubscriberInterface
 			'stage'    => $this->service->stageOf($context, $pk),
 			'state'    => $this->service->stateOf($context, $pk),
 			'featured' => $this->service->featuredOf($context, $pk),
+			'category' => $this->service->categoryOf($context, $pk),
 		];
 
 		return false;
@@ -704,7 +707,7 @@ final class Revision extends CMSPlugin implements SubscriberInterface
 	private function start(string $context, int $pk, int $draftStageId): void
 	{
 		$key    = $context . ':' . $pk;
-		$before = $this->starting[$key] ?? ['stage' => 0, 'state' => null, 'featured' => null];
+		$before = $this->starting[$key] ?? ['stage' => 0, 'state' => null, 'featured' => null, 'category' => 0];
 		$user   = $this->app()->getIdentity();
 
 		unset($this->starting[$key]);
@@ -722,8 +725,12 @@ final class Revision extends CMSPlugin implements SubscriberInterface
 			$this->ownChange = false;
 		}
 
-		if ($restored['restored']) {
+		if (array_intersect($restored['restored'], ['state', 'featured']) !== []) {
 			$this->app()->enqueueMessage(Text::_('PLG_WORKFLOW_REVISION_MESSAGE_STATE_RESTORED'), 'warning');
+		}
+
+		if (\in_array('category', $restored['restored'], true)) {
+			$this->app()->enqueueMessage(Text::_('PLG_WORKFLOW_REVISION_MESSAGE_CATEGORY_RESTORED'), 'warning');
 		}
 
 		$result = $restored['result'];
@@ -739,9 +746,9 @@ final class Revision extends CMSPlugin implements SubscriberInterface
 	 * The plugin's own changes when a revision starts: the copy, and the original put back
 	 * as it was. On failure, the original goes back to how it was before the transition.
 	 *
-	 * @param   array{stage: int, state: int|null, featured: int|null}  $before
+	 * @param   array{stage: int, state: int|null, featured: int|null, category: int}  $before
 	 *
-	 * @return  array{restored: bool, result: array{record: RevisionRecord, copied: array<string, string>}}
+	 * @return  array{restored: list<string>, result: array{record: RevisionRecord, copied: array<string, string>}}
 	 *
 	 * @throws  \RuntimeException
 	 */
@@ -770,25 +777,30 @@ final class Revision extends CMSPlugin implements SubscriberInterface
 	}
 
 	/**
-	 * Put the original's state and featured back as they were before the transition (the
-	 * publishing and featuring plugins may have changed them).
+	 * Put the original's state, featured and category back as they were before the
+	 * transition (the publishing, featuring and category plugins may have changed them).
 	 *
-	 * @param   array{stage: int, state: int|null, featured: int|null}  $before
+	 * @param   array{stage: int, state: int|null, featured: int|null, category: int}  $before
 	 *
-	 * @return  boolean  Whether something had to be put back
+	 * @return  list<string>  What had to be put back: state, featured, category
 	 */
-	private function restoreOriginal(string $context, int $pk, array $before): bool
+	private function restoreOriginal(string $context, int $pk, array $before): array
 	{
-		$changed = false;
+		$changed = [];
 
 		if ($before['state'] !== null && $this->service->stateOf($context, $pk) !== $before['state']) {
 			$this->service->restoreState($context, $pk, $before['state']);
-			$changed = true;
+			$changed[] = 'state';
 		}
 
 		if ($before['featured'] !== null && $this->service->featuredOf($context, $pk) !== $before['featured']) {
 			$this->service->restoreFeatured($context, $pk, $before['featured']);
-			$changed = true;
+			$changed[] = 'featured';
+		}
+
+		if ($before['category'] > 0 && $this->service->categoryOf($context, $pk) !== $before['category']) {
+			$this->service->restoreCategory($context, $pk, $before['category']);
+			$changed[] = 'category';
 		}
 
 		return $changed;

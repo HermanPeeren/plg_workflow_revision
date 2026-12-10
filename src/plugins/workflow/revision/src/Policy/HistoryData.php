@@ -42,17 +42,20 @@ final class HistoryData
 	 */
 	public static function rewrite(string $json, array $overrides): string
 	{
-		$data = json_decode($json, true);
+		// Decoded into objects, not arrays: an empty object such as "tags":{} must stay an
+		// object. As an array it would be written back as [], and Joomla's version history
+		// (ContenthistoryHelper::decodeFields()) fails on a top-level array.
+		$data = json_decode($json);
 
-		// Not an object with columns ("{}" decodes to an empty list): nothing to rewrite.
-		if (!\is_array($data) || array_is_list($data)) {
+		// Not an object with columns: nothing to rewrite.
+		if (!$data instanceof \stdClass) {
 			return $json;
 		}
 
 		foreach ($overrides as $column => $value) {
 			// Only what the version has: a version without a column stays without it.
-			if (\array_key_exists($column, $data)) {
-				$data[$column] = $value;
+			if (property_exists($data, $column)) {
+				$data->{$column} = $value;
 			}
 		}
 

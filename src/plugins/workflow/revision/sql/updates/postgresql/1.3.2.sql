@@ -1,0 +1,1 @@
+-- 1.3.2: no changes to the table.
